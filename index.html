@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Bolsa de extras</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#070d1f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="bienvenida" aria-hidden="true"><img src="escudo.png" width="170" height="162" alt=""><b>Policía Local</b><span>San Miguel de Salinas</span></div>
+<header>
+  <div class="marca">
+    <img src="escudo.png" width="42" height="40" alt="Escudo de la Policía Local de San Miguel de Salinas">
+    <div><h1>Bolsa de extras</h1><div class="cuerpo">P. L. San Miguel de Salinas</div><small id="modo">Cargando…</small></div>
+  </div>
+  <select id="yo" aria-label="Quién eres"></select>
+</header>
+<main id="vista" aria-live="polite"></main>
+<nav>
+  <button data-v="inicio"><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7M5 10v10h14V10"/></svg>Inicio</button>
+  <button data-v="turnos"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Turnos</button>
+  <button data-v="clasif"><svg viewBox="0 0 24 24"><path d="M5 20v-7M12 20V4M19 20v-11"/></svg>Puntos</button>
+  <button data-v="cuadrante"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Cuadrante</button>
+  <button data-v="gestion"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Gestión</button>
+</nav>
+<dialog id="hoja"></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
