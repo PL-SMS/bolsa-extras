@@ -149,6 +149,8 @@ async function conectar() {
         const huella = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sub.endpoint)));
         const ruta = 'subs/' + auth.currentUser.email.split('@')[0] + '/' + [...huella.slice(0, 12)].map(b => b.toString(16).padStart(2, '0')).join('');
         await db.set(db.ref(base_, ruta), sub.endpoint);
+        // El aviso llega sin texto: se anota de quién es este móvil para saber qué mostrar
+        await (await caches.open('avisos-rol')).put('./rol', new Response(auth.currentUser.email.split('@')[0]));
         suscripcion = ruta; estadoAvisos = 'ok';
       } catch (err) { console.error(err); estadoAvisos = 'fallo'; }
       pintar();
@@ -236,11 +238,11 @@ function avanzar(e) {
 function liberar(id) {
   const o = estado.ofertas?.[id];
   if (!o?.agente) return;
-  confirmar(`¿Liberar el turno de ${o.agente}?`, `Turno de ${TURNOS[o.turno].toLowerCase()} · ${dia(o.fecha)}. ${o.agente} volverá a elegir.`, () => guardar(e => {
+  confirmar(`¿Liberar el turno de ${o.agente}?`, `Turno de ${TURNOS[o.turno].toLowerCase()} · ${dia(o.fecha)}. ${o.agente} volverá a elegir.${yaApuntado(o) ? ' Ojo: ya está apuntado, quítalo también del Excel del Drive.' : ''}`, () => guardar(e => {
     const x = e.ofertas?.[id];
     if (!x?.agente) return false;
     const quien = x.agente, orden = ordenar(e.puntos, e.detalle);
-    x.agente = ''; e.pasadas = 0;
+    x.agente = ''; x.apuntado = ''; e.pasadas = 0;
     if (AGENTES.includes(quien) && orden[e.turno] !== quien) {
       e.volver = e.volver || orden[e.turno];
       e.turno = orden.indexOf(quien);
@@ -273,13 +275,30 @@ function confirmar(titulo, detalle, alAceptar) {
   h.showModal();
 }
 
-const elegir = id => guardar(e => {
+// Turnos asignados que todavía no figuran en el cuadrante (el inspector los pasa al Drive)
+const porApuntar = () => lista().filter(([, o]) => o.agente && o.apuntado !== o.agente && !(estado.cambios?.[o.agente + '_' + o.fecha]?.x || '').includes(o.turno[1]));
+const yaApuntado = o => o.apuntado === o.agente || (estado.cambios?.[o.agente + '_' + o.fecha]?.x || '').includes(o.turno[1]);
+function bloqueAvisos() {
+  if (!('Notification' in window)) return '<p class="mu">Para recibir avisos, añade la app a la pantalla de inicio y ábrela desde su icono.</p>';
+  if (Notification.permission === 'denied') return '<p class="mu">Los avisos están bloqueados en los ajustes de este móvil.</p>';
+  if (Notification.permission === 'default' || estadoAvisos === 'fallo') return `<button class="pri" data-a="permiso">Activar avisos</button>${estadoAvisos === 'fallo' ? '<p class="razon">No se han podido activar. Inténtalo de nuevo.</p>' : ''}`;
+  return estadoAvisos === 'ok' ? '<span class="ok">✓ Avisos activados en este móvil</span>' : '';
+}
+function tarjetaPendientes() {
+  const p = porApuntar();
+  return `<div class="card ${p.length ? 'aviso' : ''}"><b>${p.length ? `Por apuntar en el Drive: ${p.length} ${p.length === 1 ? 'turno' : 'turnos'}` : 'Cuadrante del Drive al día'}</b>
+  ${p.map(([id, o]) => `<div class="fila linea"><div><b>${esc(o.agente)}</b> · ${TURNOS[o.turno].toLowerCase()} extra<div class="mu">${esc(dia(o.fecha))}</div></div><button data-a="apuntado" data-id="${esc(id)}">Apuntado</button></div>`).join('')}
+  ${p.length ? '<p class="mu">Se quitan solos cuando el Excel del Drive ya los tiene.</p>' : ''}${EN_LINEA ? `<div>${bloqueAvisos()}</div>` : ''}</div>`;
+}
+
+const elegirTurno = id => guardar(e => {
   const o = e.ofertas?.[id];
   if (!o || o.agente || ordenar(e.puntos, e.detalle)[e.turno] !== yo) return false;
   if (motivo(e, yo, o)) return false;
   o.agente = yo; e.pasadas = 0; avanzar(e);
   anota(e, `${yo} coge ${TURNOS[o.turno].toLowerCase()} del ${dia(o.fecha)}`);
 });
+const elegir = async id => { const r = await elegirTurno(id); if (r?.committed) avisar?.('inspector'); };
 
 const pasar = quien => guardar(e => {
   if (ordenar(e.puntos, e.detalle)[e.turno] !== quien) return false;
@@ -412,7 +431,7 @@ const vistas = {
     const texto = toca ? `Bolsa de extras: ${toca}, te toca elegir. Quedan ${libres().length} turnos libres.` : 'Bolsa de extras: reparto cerrado.';
     const resumen = `Turnos libres:\n${libres().map(([, o]) => `- ${dia(o.fecha)}, ${TURNOS[o.turno].toLowerCase()}`).join('\n') || 'ninguno'}`;
     const num = (k, t) => `<label class="campo"><span>${t}</span><input type="number" name="${k}" min="0" step="1" inputmode="numeric" placeholder="0"></label>`;
-    return `<div class="datos">${dato(libres().length, 'Turnos libres')}${dato(lista().length - libres().length, 'Cubiertos')}${dato(toca || '—', 'Elige ahora')}${dato(fuera, 'Ausentes hoy')}</div>` +
+    return tarjetaPendientes() + `<div class="datos">${dato(libres().length, 'Turnos libres')}${dato(lista().length - libres().length, 'Cubiertos')}${dato(toca || '—', 'Elige ahora')}${dato(fuera, 'Ausentes hoy')}</div>` +
     `<div class="card"><b>Ofertar un turno</b><form id="nueva"><input type="date" name="fecha" required><select name="turno">${Object.entries(TURNOS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><button class="pri">Publicar</button></form></div>` +
     sec('lista', 'Turnos publicados', `${lista().length} en total`, lista().map(([id, o]) => `<div class="fila linea"><div>${esc(dia(o.fecha))}<div class="mu">${TURNOS[o.turno]} · ${o.agente || 'libre'}</div></div><div>${o.agente ? `<button data-a="soltar" data-id="${esc(id)}">Liberar</button> ` : ''}<button data-a="borrar" data-id="${esc(id)}" aria-label="Borrar turno">Borrar</button></div></div>`).join('') || '<p class="mu">No hay turnos.</p>') +
     sec('adjudicar', 'Adjudicar turno y orden', 'Dar un turno o decidir quién elige', `<form id="adjudicar"><label class="campo ancho"><span>Turno libre</span><select name="libre" required>${libres().map(([id, o]) => `<option value="${esc(id)}" ${id === paraAdjudicar ? 'selected' : ''}>${esc(dia(o.fecha))} · ${TURNOS[o.turno]}</option>`).join('') || '<option value="">No hay turnos libres</option>'}</select></label>
@@ -505,7 +524,7 @@ function editar(celdas) {
     guardar(est => {
       est.cambios ||= {};
       anota(est, destino.length > 1 ? `Cuadrante: ${destino.length} casillas cambiadas` : `Cuadrante de ${ag} cambiado (${dia(fecha)})`);
-      if (q.startsWith('anular:')) { est.ofertas[q.slice(7)].agente = ''; est.pasadas = 0; return; }
+      if (q.startsWith('anular:')) { est.ofertas[q.slice(7)].agente = ''; est.ofertas[q.slice(7)].apuntado = ''; est.pasadas = 0; return; }
       for (const [a, f2] of destino) {
         const key = a + '_' + f2;
         if (q === 'original') delete est.cambios[key];
@@ -567,6 +586,7 @@ $('#vista').onclick = async e => {
   }
   if (a === 'primero') guardar(est => { est.turno = 0; est.pasadas = 0; est.volver = ''; anota(est, 'El reparto vuelve al primero'); });
   if (a === 'soltar') liberar(id);
+  if (a === 'apuntado') guardar(est => { const o = est.ofertas?.[id]; if (!o?.agente) return false; o.apuntado = o.agente; });
   if (a === 'borrar') guardar(est => { delete est.ofertas[id]; est.pasadas = 0; anota(est, 'Turno borrado'); });
 };
 
