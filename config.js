@@ -9,3 +9,6 @@ export const firebaseConfig = {
   messagingSenderId: "67404708069",
   appId: "1:67404708069:web:135662822d0e12dba8bc0c"
 };
+
+// Servicio de avisos (Cloudflare). La clave pública la entrega el propio servicio.
+export const avisosURL = "https://avisos-bolsa.bolsa-policia-sms.workers.dev";

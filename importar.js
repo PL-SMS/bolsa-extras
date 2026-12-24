@@ -38,6 +38,8 @@ function interpretar(celdas, textos, mes, anio) {
         if (!v) return;
         if (v === 'OF') { // oficina: está trabajando, de mañana
           ordinario += 'M';
+        } else if (/^([MTN]( EXTRA)?[ \/]*)+$/.test(v) && v.includes('EXTRA')) { // plantilla: "N extra"
+          v.match(/[MTN]( EXTRA)?/g).forEach(x => { if (x.length > 1) extra += x[0]; else ordinario += x[0]; });
         } else if (/^[MTN\/ ]+$/.test(v)) {
           const letras = v.replace(/[^MTN]/g, '');
           // Rojo = extra. Verde = extra escrito sobre fondo naranja

@@ -1,9 +1,11 @@
-import { firebaseConfig } from './config.js';
+import { firebaseConfig, avisosURL } from './config.js';
 import { leerExcel } from './importar.js';
 
 const EN_LINEA = !!firebaseConfig;
 const DOMINIO = '@bolsa.local';
 let cerrarSesion, cambiarClave;
+// Avisos al móvil "Te toca elegir" (solo en la versión online)
+let activarAvisos, avisar, estadoAvisos = '';
 
 const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','A-27','A-28','A-29','A-30'];
 const MANDOS = ['J-1','J-2','O-2','O-3'];
@@ -132,7 +134,38 @@ async function conectar() {
     const raiz = db.ref(base_, 'bolsa'), reparto = db.ref(base_, 'bolsa/reparto');
     let dejar = null;
     const fallo = () => alert('No se ha podido guardar. Revisa la conexión y tus permisos.');
-    cerrarSesion = () => au.signOut(auth);
+    // Este móvil se apunta a los avisos del usuario que ha entrado, y se borra al salir
+    let suscripcion = '';
+    activarAvisos = async () => {
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        const { clave, lista } = await (await fetch(avisosURL + '/clave')).json();
+        if (!lista) throw new Error('El servicio de avisos no tiene las claves');
+        const bytes = Uint8Array.from(atob(clave.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+        let sub = await reg.pushManager.getSubscription();
+        const anterior = sub?.options?.applicationServerKey;
+        if (anterior && String(new Uint8Array(anterior)) !== String(bytes)) { await sub.unsubscribe(); sub = null; }
+        sub = sub || await reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:bytes });
+        const huella = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sub.endpoint)));
+        const ruta = 'subs/' + auth.currentUser.email.split('@')[0] + '/' + [...huella.slice(0, 12)].map(b => b.toString(16).padStart(2, '0')).join('');
+        await db.set(db.ref(base_, ruta), sub.endpoint);
+        suscripcion = ruta; estadoAvisos = 'ok';
+      } catch (err) { console.error(err); estadoAvisos = 'fallo'; }
+      pintar();
+    };
+    avisar = async quien => {
+      try {
+        const r = await fetch(avisosURL + '/avisar', { method:'POST',
+          headers:{ 'Content-Type':'application/json', Authorization:'Bearer ' + await auth.currentUser.getIdToken() },
+          body:JSON.stringify({ para:quien.replace('-', '').toLowerCase() }) });
+        return r.ok ? (await r.json()).enviados : -1;
+      } catch (err) { console.error(err); return -1; }
+    };
+    cerrarSesion = async () => {
+      try { if (suscripcion) await db.remove(db.ref(base_, suscripcion)); } catch (err) { console.error(err); }
+      suscripcion = ''; estadoAvisos = '';
+      await au.signOut(auth);
+    };
     cambiarClave = clave => au.updatePassword(auth.currentUser, clave);
     au.onAuthStateChanged(auth, async user => {
       dejar?.(); dejar = null;
@@ -147,10 +180,16 @@ async function conectar() {
       dejar = db.onValue(raiz, s => { estado = completar(s.val()); pintar(); },
         () => { $('#modo').textContent = 'Sin permiso: revisa las reglas'; });
       $('#modo').textContent = 'Online · sincronizado';
+      if ('Notification' in window && Notification.permission === 'granted') activarAvisos();
     });
     // Transacción: dos móviles no pueden quedarse el mismo turno.
     // El gestor escribe en todo; un agente solo en el reparto (lo imponen las reglas).
-    guardar = cambio => gestor()
+    const aQuien = e => {
+      const hoy = iso(new Date());
+      const quedan = Object.values(e.ofertas || {}).some(o => !o.agente && o.fecha >= hoy);
+      return quedan && e.pasadas < AGENTES.length ? ordenar(e.puntos, e.detalle)[e.turno % AGENTES.length] : '';
+    };
+    const escribirCambio = cambio => gestor()
       ? db.runTransaction(raiz, v0 => {
           if (!v0) return v0;
           const e = completar(v0);
@@ -164,6 +203,15 @@ async function conectar() {
           if (cambio(e) === false) return;
           return JSON.parse(JSON.stringify(Object.fromEntries(REPARTO.map(k => [k, e[k]]))));
         }).catch(fallo);
+    guardar = async cambio => {
+      const antes = aQuien(estado);
+      const r = await escribirCambio(cambio);
+      if (!r?.committed) return r;
+      const v = r.snapshot.val();
+      const despues = aQuien(gestor() ? completar(v) : { ...estado, ...v, ofertas:v?.ofertas || {} });
+      if (despues && despues !== antes && despues !== yo) avisar(despues);
+      return r;
+    };
   } else {
     estado = JSON.parse(leer('estado2') || 'null') || inicial();
     const canal = 'BroadcastChannel' in window ? new BroadcastChannel('bolsa') : null;
@@ -244,7 +292,12 @@ const vistas = {
     let h = toca === yo
       ? `<div class="card aviso"><b>Te toca elegir</b><p class="mu">Coge un turno o pasa al siguiente.</p><button data-a="pasar">Renuncio esta vez</button></div>`
       : `<div class="card turnoDe">${toca ? `Ahora elige <b>${toca}</b>` : '<b>Reparto cerrado</b>'}</div>`;
-    if ('Notification' in window && Notification.permission === 'default') h += `<div class="card"><button class="pri" data-a="permiso">Activar avisos</button></div>`;
+    if (!gestor()) {
+      if (!('Notification' in window)) h += `<div class="card"><p class="mu">Para recibir avisos, añade la app a la pantalla de inicio y ábrela desde su icono.</p></div>`;
+      else if (Notification.permission === 'denied') h += `<div class="card"><p class="mu">Los avisos están bloqueados en los ajustes de este móvil.</p></div>`;
+      else if (Notification.permission === 'default' || estadoAvisos === 'fallo') h += `<div class="card"><button class="pri" data-a="permiso">Activar avisos</button>${estadoAvisos === 'fallo' ? '<p class="razon">No se han podido activar. Inténtalo de nuevo.</p>' : ''}</div>`;
+      else if (estadoAvisos === 'ok') h += `<div class="card"><span class="ok">✓ Avisos activados en este móvil</span></div>`;
+    } else if (EN_LINEA && toca) h += `<div class="card"><button data-a="avisar">Volver a avisar a ${toca}</button></div>`;
     lista().forEach(([id, o]) => {
       const no = !o.agente && !gestor() ? motivo(estado, yo, o) : '';
       const der = o.agente ? `<span class="ok">✓ ${esc(o.agente)}</span>`
@@ -267,7 +320,7 @@ const vistas = {
     };
     const ley = (c, t) => `<i><s class="c-${c}">${c}</s>${t}</i>`;
     return `<div class="mes"><button data-a="mes" data-n="-1" aria-label="Mes anterior">‹</button><b>${mes.toLocaleDateString('es-ES', { month:'long', year:'numeric' })}</b><button data-a="mes" data-n="1" aria-label="Mes siguiente">›</button></div>
-    <p class="mu">${!gestor() ? 'Solo lectura. Lo modifica el gestor.' : multi ? 'Toca todas las casillas que quieras cambiar y pulsa Cambiar.' : 'Toca una casilla para cambiarla.'}</p>
+    <p class="mu">${!gestor() ? 'Solo lectura. Lo modifica el inspector.' : multi ? 'Toca todas las casillas que quieras cambiar y pulsa Cambiar.' : 'Toca una casilla para cambiarla.'}</p>
     ${gestor() ? `<div class="botones modo"><button data-a="multi" class="${multi ? 'pri' : ''}">${multi ? 'Seleccionando varios' : 'Seleccionar varios días'}</button></div>` : ''}
     ${gestor() && multi ? `<div class="barra"><b>${marcadas.size} marcadas</b><button data-a="multi">Cancelar</button><button class="pri" data-a="cambiar" ${marcadas.size ? '' : 'disabled'}>Cambiar</button></div>` : ''}
     <div class="tabla"><table><tr><th>Nº</th>${fechas.map(d => `<th class="${d.getDay() % 6 ? '' : 'finde'}">${'DLMXJVS'[d.getDay()]}<br>${d.getDate()}</th>`).join('')}</tr>${
@@ -402,7 +455,15 @@ $('#vista').onclick = async e => {
     if (clave) cambiarClave(clave).then(() => alert('Contraseña cambiada.'))
       .catch(err => alert(err.code === 'auth/requires-recent-login' ? 'Pulsa Salir, vuelve a entrar y repítelo.' : 'No se ha podido cambiar. Usa al menos 6 caracteres.'));
   }
-  if (a === 'permiso') { await Notification.requestPermission(); ultimoAvisado = ''; pintar(); }
+  if (a === 'permiso') {
+    const permiso = await Notification.requestPermission();
+    ultimoAvisado = ''; pintar();
+    if (permiso === 'granted') await activarAvisos?.();
+  }
+  if (a === 'avisar') {
+    const quien = leToca(), n = await avisar(quien);
+    alert(n > 0 ? `Aviso enviado a ${quien}.` : n === 0 ? `${quien} no tiene los avisos activados.` : 'No se ha podido enviar el aviso.');
+  }
   if (a === 'reiniciar') {
     if (!t.dataset.seguro) { t.dataset.seguro = 1; t.textContent = 'Pulsa otra vez para borrar todo'; return; }
     guardar(est => { Object.assign(est, inicial(), { detalle:{}, log:[] }); });

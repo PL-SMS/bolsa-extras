@@ -112,5 +112,5 @@ header select[hidden]{display:none}
 
 /* Cuadrante: la fila de días y la columna de agentes quedan fijas */
 .tabla{max-height:calc(100dvh - 205px - env(safe-area-inset-top) - env(safe-area-inset-bottom));min-height:260px}
-.tabla tr:first-child th{position:sticky;top:0;z-index:2;background:var(--card);box-shadow:0 -3px 0 var(--card),0 3px 0 var(--card)}
+.tabla tr:first-child th{position:sticky;top:0;z-index:2;background:var(--card);box-shadow:0 0 0 3px var(--card)}
 .tabla tr:first-child th:first-child{z-index:3}
