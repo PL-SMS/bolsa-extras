@@ -117,3 +117,10 @@ header select[hidden]{display:none}
 
 .doc[hidden]{display:none}.doc a{flex:1;color:var(--tx);font-weight:700;text-decoration:none;padding:6px 0;overflow-wrap:anywhere}
 #buscar{width:100%;margin-bottom:10px}
+
+.sem{display:block;width:100%;text-align:left;font-weight:400}.sem .cab{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:10px}
+.dias{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:10px}
+.d{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0;border:1px solid var(--linea);border-radius:12px;background:var(--card2);min-width:0}
+.d.hoy{border:2px solid var(--oro2);box-shadow:0 0 12px #e8b84a55}.d small{font-size:11px;color:var(--mu)}.d>b{font-size:16px}
+.d i{font-style:normal;width:88%;max-width:34px;height:30px;line-height:30px;border-radius:8px;text-align:center;font-weight:800;font-size:13px}
+.d em{font-style:normal;font-weight:800;color:#ff6b7f;height:16px;line-height:16px;font-size:13px}.sem .rojo{color:#ff6b7f}

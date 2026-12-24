@@ -303,6 +303,28 @@ function postits(notas, borrar) {
 }
 const formNota = (tipo, pista) => `<form id="nota" data-tipo="${tipo}">${tipo === 'aviso' ? `<label class="campo ancho"><span>Para quién</span><select name="para"><option value="">Todos</option>${AGENTES.map(a => `<option>${a}</option>`).join('')}</select></label>` : ''}<textarea name="texto" rows="2" maxlength="200" required placeholder="${pista}" aria-label="${pista}"></textarea><label class="campo"><span>Día (opcional)</span><input type="date" name="fecha"></label><button class="pri">Pegar nota</button></form>`;
 
+// Semana del agente, de martes a lunes. Si la actual la libra entera, la próxima en la que trabaja
+function semana() {
+  const hoy = iso(new Date()), martes = new Date();
+  martes.setHours(12, 0, 0, 0);
+  martes.setDate(martes.getDate() - (martes.getDay() + 5) % 7);
+  const dias = salto => Array.from({ length:7 }, (_, i) => {
+    const d = new Date(martes); d.setDate(d.getDate() + salto * 7 + i);
+    return { d, f:iso(d), k:casilla(yo, iso(d)) };
+  });
+  const salto = [0, 1, 2, 3, 4].find(n => dias(n).some(x => x.k.c !== 'L' || x.k.x)) ?? 0;
+  const lista = dias(salto), corto = d => d.toLocaleDateString('es-ES', { day:'numeric', month:'short' });
+  const i = lista.findIndex(x => x.f === hoy);
+  const turno = k => k.c === 'L' ? 'Libre' : (CODIGOS[k.c] || 'No disponible') + (k.c2 ? ' y ' + CODIGOS[k.c2].toLowerCase() : '');
+  const pie = i < 0 ? `Empieza el ${dia(lista[0].f)}` : `Hoy: ${turno(lista[i].k)} · día ${i + 1} de 7`;
+  return `<button class="card sem" data-a="ir" data-v="cuadrante"><span class="cab"><b>${salto ? 'Tu próxima semana de turno' : 'Tu semana de turno'}</b><span class="mu">${corto(lista[0].d)} – ${corto(lista[6].d)}</span></span>
+    <span class="dias">${lista.map(({ d, f, k }) => {
+      const c = PRIVADOS.includes(k.c) ? 'ND' : k.c, t = c === 'L' ? '–' : c === 'MT' ? 'M/T' : k.c2 ? c + '/' + k.c2 : c;
+      return `<span class="d ${f === hoy ? 'hoy' : ''}"><small>${'DLMXJVS'[d.getDay()]}</small><b>${d.getDate()}</b><i class="c-${c}">${t}</i><em>${k.x}</em></span>`;
+    }).join('')}</span>
+    <span class="mu">${esc(pie)}${lista.some(x => x.k.x) ? ' · <span class="rojo">en rojo</span>, turno extra' : ''}</span></button>`;
+}
+
 const vistas = {
   inicio() {
     const hoy = iso(new Date()), toca = leToca();
@@ -322,6 +344,7 @@ const vistas = {
     }
     return `<section class="portada"><img src="escudo.png" width="128" height="122" alt="">
       <h2>${gestor() ? `Hola, ${JEFES[yo].toLowerCase()}` : `Hola, ${yo}`}</h2><p class="mu">${esc(fecha)}</p></section>
+      ${gestor() ? '' : semana()}
       <div class="card ${toca === yo ? 'aviso' : 'turnoDe'}"><div class="fila"><div>${toca === yo ? '<b>Te toca elegir</b>' : toca ? `Ahora elige <b>${toca}</b>` : '<b>Reparto cerrado</b>'}</div>${ir('turnos', toca === yo ? 'Elegir turno' : 'Ver turnos', toca === yo ? 'pri' : '')}</div></div>
       <div class="datos">${datos}</div>${extra}
       ${EN_LINEA ? `<div class="botones"><button data-a="clave">Cambiar mi contraseña</button><button data-a="salir">Salir</button></div>` : ''}
