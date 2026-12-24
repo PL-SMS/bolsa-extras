@@ -102,7 +102,7 @@ function motivo(e, a, o) {
 
 // ---------- Sincronización ----------
 const completar = v => ({ ...inicial(), ...v, ...(v?.reparto || {}), ofertas:v?.reparto?.ofertas || {}, cambios:v?.cambios || {} });
-const REPARTO = ['ofertas','turno','pasadas','log'];
+const REPARTO = ['ofertas','turno','pasadas','volver','log'];
 
 function pantallaAcceso(entrar) {
   estado = null;
@@ -194,12 +194,12 @@ async function conectar() {
           if (!v0) return v0;
           const e = completar(v0);
           if (cambio(e) === false) return;
-          const { puntos, detalle, cambios, avisos, ofertas, turno, pasadas, log } = e;
-          return JSON.parse(JSON.stringify({ puntos, detalle, cambios, avisos, reparto:{ ofertas, turno, pasadas, log } }));
+          const { puntos, detalle, cambios, avisos, ofertas, turno, pasadas, volver, log } = e;
+          return JSON.parse(JSON.stringify({ puntos, detalle, cambios, avisos, reparto:{ ofertas, turno, pasadas, volver, log } }));
         }).catch(fallo)
       : db.runTransaction(reparto, r => {
           if (!r) return r;
-          const e = { ...structuredClone(estado), ofertas:{}, log:[], ...r };
+          const e = { ...structuredClone(estado), ofertas:{}, log:[], volver:'', ...r };
           if (cambio(e) === false) return;
           return JSON.parse(JSON.stringify(Object.fromEntries(REPARTO.map(k => [k, e[k]]))));
         }).catch(fallo);
@@ -227,7 +227,51 @@ async function conectar() {
 }
 
 // ---------- Acciones ----------
-function avanzar(e) { e.turno = (e.turno + 1) % AGENTES.length; }
+// Si alguien está repitiendo porque le liberaron un turno, después se sigue por donde iba la ronda
+function avanzar(e) {
+  if (e.volver) { e.turno = ordenar(e.puntos, e.detalle).indexOf(e.volver); e.volver = ''; }
+  else e.turno = (e.turno + 1) % AGENTES.length;
+}
+// Solo el inspector: liberar un turno (vuelve a elegir quien lo tenía), adjudicarlo y decidir quién elige
+function liberar(id) {
+  const o = estado.ofertas?.[id];
+  if (!o?.agente) return;
+  confirmar(`¿Liberar el turno de ${o.agente}?`, `Turno de ${TURNOS[o.turno].toLowerCase()} · ${dia(o.fecha)}. ${o.agente} volverá a elegir.`, () => guardar(e => {
+    const x = e.ofertas?.[id];
+    if (!x?.agente) return false;
+    const quien = x.agente, orden = ordenar(e.puntos, e.detalle);
+    x.agente = ''; e.pasadas = 0;
+    if (AGENTES.includes(quien) && orden[e.turno] !== quien) {
+      e.volver = e.volver || orden[e.turno];
+      e.turno = orden.indexOf(quien);
+      if (e.volver === quien) e.volver = '';
+    }
+    anota(e, `Turno liberado: vuelve a elegir ${quien}`);
+  }));
+}
+const adjudicar = (id, quien) => guardar(e => {
+  const o = e.ofertas?.[id];
+  if (!o || o.agente || motivo(e, quien, o)) return false;
+  o.agente = quien; e.pasadas = 0;
+  if (ordenar(e.puntos, e.detalle)[e.turno] === quien) avanzar(e);
+  anota(e, `Inspector adjudica a ${quien} ${TURNOS[o.turno].toLowerCase()} del ${dia(o.fecha)}`);
+});
+const darTurno = quien => guardar(e => {
+  e.turno = ordenar(e.puntos, e.detalle).indexOf(quien); e.pasadas = 0; e.volver = '';
+  anota(e, `Inspector: ahora elige ${quien}`);
+});
+function confirmar(titulo, detalle, alAceptar) {
+  const h = $('#hoja');
+  h.innerHTML = `<form method="dialog"><p><b>${esc(titulo)}</b></p><p>${esc(detalle)}</p>
+  <div class="botones"><button type="button" data-h="cancelar">Cancelar</button><button type="button" class="pri" data-h="aceptar">Aceptar</button></div></form>`;
+  h.onclick = ev => {
+    const q = ev.target.closest('[data-h]')?.dataset.h;
+    if (ev.target !== h && !q) return;
+    h.close();
+    if (q === 'aceptar') alAceptar();
+  };
+  h.showModal();
+}
 
 const elegir = id => guardar(e => {
   const o = e.ofertas?.[id];
@@ -340,6 +384,9 @@ const vistas = {
     return `<div class="datos">${dato(libres().length, 'Turnos libres')}${dato(lista().length - libres().length, 'Cubiertos')}${dato(toca || '—', 'Elige ahora')}${dato(fuera, 'Ausentes hoy')}</div>` +
     `<div class="card"><b>Ofertar un turno</b><form id="nueva"><input type="date" name="fecha" required><select name="turno">${Object.entries(TURNOS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><button class="pri">Publicar</button></form></div>` +
     sec('lista', 'Turnos publicados', `${lista().length} en total`, lista().map(([id, o]) => `<div class="fila linea"><div>${esc(dia(o.fecha))}<div class="mu">${TURNOS[o.turno]} · ${o.agente || 'libre'}</div></div><div>${o.agente ? `<button data-a="soltar" data-id="${esc(id)}">Liberar</button> ` : ''}<button data-a="borrar" data-id="${esc(id)}" aria-label="Borrar turno">Borrar</button></div></div>`).join('') || '<p class="mu">No hay turnos.</p>') +
+    sec('adjudicar', 'Adjudicar turno y orden', 'Dar un turno o decidir quién elige', `<form id="adjudicar"><label class="campo ancho"><span>Turno libre</span><select name="libre" required>${libres().map(([id, o]) => `<option value="${esc(id)}" ${id === paraAdjudicar ? 'selected' : ''}>${esc(dia(o.fecha))} · ${TURNOS[o.turno]}</option>`).join('') || '<option value="">No hay turnos libres</option>'}</select></label>
+      <label class="campo ancho"><span>Para</span><select name="agente" required>${opcionesAgente(estado.ofertas?.[paraAdjudicar] || libres()[0]?.[1])}</select></label><button class="pri ancho">Adjudicar</button></form>
+      <form id="orden"><label class="campo ancho"><span>Quién elige ahora</span><select name="agente">${ordenar(estado.puntos, estado.detalle).map(a => `<option ${a === (leToca() || ordenar(estado.puntos, estado.detalle)[estado.turno]) ? 'selected' : ''}>${a}</option>`).join('')}</select></label><button class="ancho">Dar el turno de elegir</button></form>${estado.volver ? `<p class="mu">Después seguirá ${esc(estado.volver)}.</p>` : ''}`) +
     sec('excel', 'Importar cuadrante', 'Desde el Excel 7x7', `<p class="mu">Elige el archivo .xlsx. Sustituye las casillas de los días que traiga; los turnos asignados en la app se mantienen. No se guardan los motivos de baja.</p><input type="file" id="excel" accept=".xlsx">`) +
     sec('baremo', 'Baremo del mes', 'Calcula los puntos según el art. 10', `<form id="baremo"><label class="campo ancho"><span>Agente</span><select name="agente">${AGENTES.map(a => `<option>${a}</option>`).join('')}</select></label>
       ${BAREMO.map(([t, tope, c]) => `<p class="mu ancho">${t} (máx. ${String(tope).replace('.', ',')})</p>${c.map(([k, n, v]) => num(k, `${n} · ${String(v).replace('.', ',')}`)).join('')}`).join('')}
@@ -350,6 +397,10 @@ const vistas = {
     sec('ajustes', 'Reparto y pruebas', 'Plazos y reinicio', `<div class="botones"><button data-a="primero">Empezar por el primero</button><button data-a="vencido">${EN_LINEA ? '12 h sin respuesta: pasar turno' : 'Simular 12 h sin respuesta'}</button>${EN_LINEA ? '' : '<button data-a="reiniciar">Reiniciar demo</button>'}</div>`);
   }
 };
+
+// Agentes para adjudicar: los que no pueden (ausentes o ya con turno) salen desactivados
+let paraAdjudicar = '';
+const opcionesAgente = o => '<option value="">Elige agente</option>' + AGENTES.map(a => { const no = o && motivo(estado, a, o); return `<option value="${a}" ${no ? 'disabled' : ''}>${a}${no ? ' (no puede)' : ''}</option>`; }).join('');
 
 function pintar() {
   if (!estado) return;
@@ -430,6 +481,12 @@ function editar(celdas) {
   h.showModal();
 }
 
+// Confirmación antes de quedarse un turno, para que un roce no lo coja
+function confirmarEleccion(id) {
+  const o = estado.ofertas?.[id];
+  if (o) confirmar('¿Seguro que quieres este turno extra?', `Turno de ${TURNOS[o.turno].toLowerCase()} · ${dia(o.fecha)}`, () => elegir(id));
+}
+
 $('#vista').onclick = async e => {
   const t = e.target.closest('button');
   if (!t) return;
@@ -446,7 +503,7 @@ $('#vista').onclick = async e => {
   if (a === 'quitarnota') { guardarNotas(misNotas().filter(n => n.id !== id)); pintar(); }
   if (a === 'quitaraviso') guardar(est => { est.avisos = (est.avisos || []).filter(n => n.id !== id); });
   if (a === 'mes') { mes = new Date(mes.getFullYear(), mes.getMonth() + Number(t.dataset.n), 1); pintar(); }
-  if (a === 'elegir') elegir(id);
+  if (a === 'elegir') confirmarEleccion(id);
   if (a === 'pasar') pasar(yo);
   if (a === 'vencido') pasar(leToca());
   if (a === 'salir') cerrarSesion();
@@ -466,10 +523,10 @@ $('#vista').onclick = async e => {
   }
   if (a === 'reiniciar') {
     if (!t.dataset.seguro) { t.dataset.seguro = 1; t.textContent = 'Pulsa otra vez para borrar todo'; return; }
-    guardar(est => { Object.assign(est, inicial(), { detalle:{}, log:[] }); });
+    guardar(est => { Object.assign(est, inicial(), { detalle:{}, log:[], volver:'' }); });
   }
-  if (a === 'primero') guardar(est => { est.turno = 0; est.pasadas = 0; anota(est, 'El reparto vuelve al primero'); });
-  if (a === 'soltar') guardar(est => { est.ofertas[id].agente = ''; est.pasadas = 0; anota(est, 'Turno liberado'); });
+  if (a === 'primero') guardar(est => { est.turno = 0; est.pasadas = 0; est.volver = ''; anota(est, 'El reparto vuelve al primero'); });
+  if (a === 'soltar') liberar(id);
   if (a === 'borrar') guardar(est => { delete est.ofertas[id]; est.pasadas = 0; anota(est, 'Turno borrado'); });
 };
 
@@ -483,6 +540,11 @@ $('#vista').oninput = e => {
 $('#vista').addEventListener('toggle', e => { const id = e.target.dataset?.sec; if (id) e.target.open ? abiertas.add(id) : abiertas.delete(id); }, true);
 
 $('#vista').onchange = async e => {
+  if (e.target.name === 'libre' && e.target.closest('#adjudicar')) {
+    paraAdjudicar = e.target.value;
+    e.target.form.elements.agente.innerHTML = opcionesAgente(estado.ofertas?.[paraAdjudicar]);
+    return;
+  }
   if (e.target.id !== 'excel' || !gestor()) return;
   const archivo = e.target.files[0];
   e.target.value = '';
@@ -511,6 +573,11 @@ $('#vista').onsubmit = e => {
     est.ofertas['o' + Date.now()] = { fecha:f.fecha, turno:f.turno, agente:'' };
     est.pasadas = 0; anota(est, `Publicado turno de ${TURNOS[f.turno].toLowerCase()} del ${dia(f.fecha)}`);
   });
+  if (form.id === 'adjudicar' && f.libre && f.agente) {
+    const o = estado.ofertas[f.libre];
+    confirmar(`¿Adjudicar a ${f.agente}?`, `Turno de ${TURNOS[o.turno].toLowerCase()} · ${dia(o.fecha)}`, () => adjudicar(f.libre, f.agente));
+  }
+  if (form.id === 'orden') darTurno(f.agente);
   if (form.id === 'nota') {
     const nota = { id:'p' + Date.now(), texto:f.texto.trim(), fecha:f.fecha || '' };
     if (!nota.texto) return;
