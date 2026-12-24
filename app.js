@@ -306,9 +306,9 @@ function pintar() {
   const pest = document.querySelector('nav [data-v=gestion]');
   pest.hidden = !gestor(); pest.style.display = gestor() ? '' : 'none';
   if (vista === 'gestion' && !gestor()) vista = 'turnos';
-  const caja = $('.tabla'), x = caja?.scrollLeft;
+  const caja = $('.tabla'), x = caja?.scrollLeft, y = caja?.scrollTop;
   if (!escribiendo) $('#vista').innerHTML = vistas[vista]();
-  if (x && $('.tabla')) $('.tabla').scrollLeft = x;
+  if (caja && $('.tabla')) { $('.tabla').scrollLeft = x; $('.tabla').scrollTop = y; }
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('activo', b.dataset.v === vista));
   const clave = leToca() + '|' + libres().length + '|' + estado.turno;
   if (leToca() === yo && clave !== ultimoAvisado) notificar('Te toca elegir turno', `Quedan ${libres().length} servicios libres`);
