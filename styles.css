@@ -114,3 +114,6 @@ header select[hidden]{display:none}
 .tabla{max-height:calc(100dvh - 205px - env(safe-area-inset-top) - env(safe-area-inset-bottom));min-height:260px}
 .tabla tr:first-child th{position:sticky;top:0;z-index:2;background:var(--card);box-shadow:0 0 0 3px var(--card)}
 .tabla tr:first-child th:first-child{z-index:3}
+
+.doc[hidden]{display:none}.doc a{flex:1;color:var(--tx);font-weight:700;text-decoration:none;padding:6px 0;overflow-wrap:anywhere}
+#buscar{width:100%;margin-bottom:10px}

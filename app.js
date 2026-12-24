@@ -194,8 +194,8 @@ async function conectar() {
           if (!v0) return v0;
           const e = completar(v0);
           if (cambio(e) === false) return;
-          const { puntos, detalle, cambios, avisos, ofertas, turno, pasadas, volver, log } = e;
-          return JSON.parse(JSON.stringify({ puntos, detalle, cambios, avisos, reparto:{ ofertas, turno, pasadas, volver, log } }));
+          const { puntos, detalle, cambios, avisos, docs, ofertas, turno, pasadas, volver, log } = e;
+          return JSON.parse(JSON.stringify({ puntos, detalle, cambios, avisos, docs, reparto:{ ofertas, turno, pasadas, volver, log } }));
         }).catch(fallo)
       : db.runTransaction(reparto, r => {
           if (!r) return r;
@@ -351,6 +351,14 @@ const vistas = {
     });
     return h;
   },
+  docs() {
+    const docs = [...(estado.docs || [])].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+    const tarjetas = docs.map(d => `<div class="card fila doc" data-n="${esc(llano(d.nombre))}" ${llano(d.nombre).includes(llano(filtro)) ? '' : 'hidden'}><a href="${esc(esDrive(d.url) ? d.url : '#')}" target="_blank" rel="noopener">${esc(d.nombre)}</a>${gestor() ? `<button data-a="quitardoc" data-id="${esc(d.id)}" aria-label="Quitar ${esc(d.nombre)}">✕</button>` : ''}</div>`).join('');
+    return `<h3>Documentos</h3>${docs.length ? `<input type="search" id="buscar" placeholder="Buscar" aria-label="Buscar documento" value="${esc(filtro)}">` : ''}
+    ${tarjetas || `<div class="card"><p class="mu">${gestor() ? 'Aún no hay enlaces. Añade el primero abajo.' : 'Aún no hay documentos.'}</p></div>`}
+    ${gestor() ? `<div class="card"><b>Añadir enlace</b><form id="doc"><label class="campo ancho"><span>Nombre</span><input name="nombre" maxlength="60" required placeholder="Actas y diligencias"></label><label class="campo ancho"><span>Enlace de Drive</span><input type="url" name="url" required placeholder="https://drive.google.com/…"></label><button class="pri ancho">Añadir</button></form></div>` : ''}
+    <p class="mu">Se abren en Google Drive, con los permisos de tu cuenta.</p>`;
+  },
   clasif() {
     return ordenar(estado.puntos, estado.detalle).map((a, i) => `<div class="card fila ${i ? '' : 'primero'}"><span><span class="pos">${i + 1}</span><b>${a}</b>${a === yo ? ' (tú)' : ''}</span><b>${estado.puntos[a].toFixed(2).replace('.', ',')}</b></div>`).join('');
   },
@@ -401,6 +409,11 @@ const vistas = {
 // Agentes para adjudicar: los que no pueden (ausentes o ya con turno) salen desactivados
 let paraAdjudicar = '';
 const opcionesAgente = o => '<option value="">Elige agente</option>' + AGENTES.map(a => { const no = o && motivo(estado, a, o); return `<option value="${a}" ${no ? 'disabled' : ''}>${a}${no ? ' (no puede)' : ''}</option>`; }).join('');
+
+// Documentos: la app solo guarda nombre y enlace; los archivos siguen en Drive
+let filtro = '';
+const llano = t => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const esDrive = u => /^https:\/\/(drive|docs)\.google\.com\//.test(u);
 
 function pintar() {
   if (!estado) return;
@@ -497,6 +510,10 @@ $('#vista').onclick = async e => {
     marcadas.has(k) ? marcadas.delete(k) : marcadas.add(k);
     pintar();
   }
+  if (a === 'quitardoc') {
+    const d = estado.docs?.find(x => x.id === id);
+    if (d) confirmar('¿Quitar este enlace?', `${d.nombre}. El archivo de Drive no se borra.`, () => guardar(est => { est.docs = (est.docs || []).filter(x => x.id !== id); }));
+  }
   if (a === 'multi') { multi = !multi; marcadas.clear(); pintar(); }
   if (a === 'cambiar' && marcadas.size) editar([...marcadas].map(k => k.split('|')));
   if (a === 'ir') { vista = t.dataset.v; multi = false; marcadas.clear(); pintar(); scrollTo(0, 0); }
@@ -531,6 +548,11 @@ $('#vista').onclick = async e => {
 };
 
 $('#vista').oninput = e => {
+  if (e.target.id === 'buscar') {
+    filtro = e.target.value;
+    document.querySelectorAll('.doc').forEach(c => c.hidden = !c.dataset.n.includes(llano(filtro)));
+    return;
+  }
   const f = e.target.closest('#baremo');
   if (!f) return;
   f.dataset.sucio = 1;
@@ -578,6 +600,11 @@ $('#vista').onsubmit = e => {
     confirmar(`¿Adjudicar a ${f.agente}?`, `Turno de ${TURNOS[o.turno].toLowerCase()} · ${dia(o.fecha)}`, () => adjudicar(f.libre, f.agente));
   }
   if (form.id === 'orden') darTurno(f.agente);
+  if (form.id === 'doc') {
+    const nombre = f.nombre.trim(), url = f.url.trim();
+    if (!nombre || !esDrive(url)) return alert('Pega un enlace de Google Drive (empieza por https://drive.google.com).');
+    guardar(est => { est.docs = [...(est.docs || []), { id:'d' + Date.now(), nombre, url }]; anota(est, `Documentos: añadido ${nombre}`); });
+  }
   if (form.id === 'nota') {
     const nota = { id:'p' + Date.now(), texto:f.texto.trim(), fecha:f.fecha || '' };
     if (!nota.texto) return;
