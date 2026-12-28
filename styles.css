@@ -132,3 +132,4 @@ header select{margin-left:auto}.sin-sesion #rueda{display:none}
 .ajuste{width:100%;text-align:left;text-decoration:none;color:var(--tx)}.ajuste b,.ajuste .mu{display:block}.ajuste .mu{font-weight:500}
 .ficha{display:flex;align-items:center;gap:14px}.chapa{flex:none;width:58px;height:58px;border-radius:50%;border:2px solid var(--oro);display:grid;place-items:center;font-weight:800}
 .salir{color:#ff6b7f}
+.sub{margin-top:14px;border-top:1px solid var(--linea);padding-top:12px}.sub .linea{justify-content:space-between}.sub>.campo{margin-bottom:8px}.sub>.campo select{width:100%}

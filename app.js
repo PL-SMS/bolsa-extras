@@ -11,7 +11,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '3.5';
+const VERSION = '3.6';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -188,8 +188,8 @@ async function conectar() {
           if (!v0) return v0;
           const e = completar(v0);
           if (cambio(e) === false) return;
-          const { puntos, detalle, cambios, avisos, docs, ofertas, turno, pasadas, volver, log } = e;
-          return JSON.parse(JSON.stringify({ puntos, detalle, cambios, avisos, docs, reparto:{ ofertas, turno, pasadas, volver, log } }));
+          const { puntos, detalle, historico, cambios, avisos, docs, ofertas, turno, pasadas, volver, log } = e;
+          return JSON.parse(JSON.stringify({ puntos, detalle, historico, cambios, avisos, docs, reparto:{ ofertas, turno, pasadas, volver, log } }));
         }).catch(fallo)
       : db.runTransaction(reparto, r => {
           if (!r) return r;
@@ -394,7 +394,7 @@ const vistas = {
     <p class="mu">Se abren en Google Drive, con los permisos de tu cuenta.</p>`;
   },
   clasif() {
-    return ordenar(estado.puntos, estado.detalle).map((a, i) => `<div class="card fila ${i ? '' : 'primero'}"><span><span class="pos">${i + 1}</span><b>${a}</b>${a === yo ? ' (tú)' : ''}</span><b>${estado.puntos[a].toFixed(2).replace('.', ',')}</b></div>`).join('');
+    return ordenar(estado.puntos, estado.detalle).map((a, i) => `<div class="card fila ${i ? '' : 'primero'}"><span><span class="pos">${i + 1}</span><b>${a}</b>${a === yo ? ' (tú)' : ''}</span><b>${estado.puntos[a].toFixed(2).replace('.', ',')}</b></div>`).join('') + (gestor() ? '' : miHistorial());
   },
   cuadrante() {
     const n = new Date(mes.getFullYear(), mes.getMonth() + 1, 0).getDate();
@@ -464,10 +464,10 @@ const vistas = {
     sec('adjudicar', 'Adjudicar turno y orden', 'Dar un turno o decidir quién elige', `<form id="adjudicar"><label class="campo ancho"><span>Turno libre</span><select name="libre" required>${libres().map(([id, o]) => `<option value="${esc(id)}" ${id === paraAdjudicar ? 'selected' : ''}>${esc(dia(o.fecha))} · ${TURNOS[o.turno]}</option>`).join('') || '<option value="">No hay turnos libres</option>'}</select></label>
       <label class="campo ancho"><span>Para</span><select name="agente" required>${opcionesAgente(estado.ofertas?.[paraAdjudicar] || libres()[0]?.[1])}</select></label><button class="pri ancho">Adjudicar</button></form>
       <form id="orden"><label class="campo ancho"><span>Quién elige ahora</span><select name="agente">${ordenar(estado.puntos, estado.detalle).map(a => `<option ${a === (leToca() || ordenar(estado.puntos, estado.detalle)[estado.turno]) ? 'selected' : ''}>${a}</option>`).join('')}</select></label><button class="ancho">Dar el turno de elegir</button></form>${estado.volver ? `<p class="mu">Después seguirá ${esc(estado.volver)}.</p>` : ''}`) +
-    sec('excel', 'Importar cuadrante', 'Desde el Excel 7x7', `<p class="mu">Elige el archivo .xlsx. Sustituye las casillas de los días que traiga; los turnos asignados en la app se mantienen. No se guardan los motivos de baja.</p><input type="file" id="excel" accept=".xlsx">`) +
-    sec('finales', 'Puntos finales', 'Escribir solo el total de cada agente', `<form id="finales">${AGENTES.map(a => `<label class="campo"><span>${a}</span><input type="text" inputmode="decimal" name="${a}" value="${estado.puntos[a].toFixed(2).replace('.', ',')}" autocomplete="off"></label>`).join('')}<button class="pri ancho">Guardar puntos</button></form>`) +
-    sec('avisos', 'Avisos por WhatsApp', 'Mensaje ya escrito', `<p class="mu">${esc(texto)}</p><div class="botones"><a class="boton pri" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(texto)}">Avisar del turno</a><a class="boton" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(resumen)}">Enviar turnos libres</a></div>`) +
+    sec('finales', 'Puntos finales del mes', 'Escribir solo el total de cada agente', seccionFinales()) +
     sec('log', 'Historial', 'Últimos movimientos', ((estado.log || []).map(l => `<div class="linea">${esc(l.texto)}<div class="mu">${new Date(l.t).toLocaleString('es-ES', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })}</div></div>`).join('') || '<p class="mu">Todavía no hay movimientos.</p>') + ((estado.log || []).length ? '<div class="botones"><button data-a="borrarlog">Borrar historial</button></div>' : '')) +
+    sec('avisos', 'Avisos por WhatsApp', 'Mensaje ya escrito', `<p class="mu">${esc(texto)}</p><div class="botones"><a class="boton pri" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(texto)}">Avisar del turno</a><a class="boton" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(resumen)}">Enviar turnos libres</a></div>`) +
+    sec('excel', 'Importar cuadrante', 'Desde el Excel 7x7', `<p class="mu">Elige el archivo .xlsx. Sustituye las casillas de los días que traiga; los turnos asignados en la app se mantienen. No se guardan los motivos de baja.</p><input type="file" id="excel" accept=".xlsx">`) +
     sec('ajustes', 'Reparto y pruebas', 'Plazos y reinicio', `<div class="botones"><button data-a="primero">Empezar por el primero</button><button data-a="vencido">${EN_LINEA ? '12 h sin respuesta: pasar turno' : 'Simular 12 h sin respuesta'}</button>${EN_LINEA ? '' : '<button data-a="reiniciar">Reiniciar demo</button>'}</div>`);
   }
 };
@@ -481,21 +481,57 @@ let filtro = '';
 const llano = t => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const esDrive = u => /^https:\/\/(drive|docs)\.google\.com\//.test(u);
 
+// ---------- Historial de puntos por meses ----------
+const num2 = v => v.toFixed(2).replace('.', ',');
+const claveMes = d => iso(d).slice(0, 7);
+const nombreMes = k => { const t = new Date(k + '-15T12:00').toLocaleDateString('es-ES', { month:'long', year:'numeric' }); return t[0].toUpperCase() + t.slice(1); };
+// Hasta el día 15 se entiende que se guardan los puntos del mes anterior
+const mesPorDefecto = () => { const h = new Date(); const k = claveMes(new Date(h.getFullYear(), h.getMonth() - (h.getDate() <= 15 ? 1 : 0), 15)); return k < '2026-12' ? '2026-12' : k; };
+const mesesGuardados = () => Object.keys(estado.historico || {}).sort().reverse();
+const mesesElegibles = () => {
+  const h = new Date(), lista = new Set(mesesGuardados());
+  for (let d = new Date(2026, 0, 15); d <= new Date(h.getFullYear(), h.getMonth() + 1, 15); d.setMonth(d.getMonth() + 1)) lista.add(claveMes(d));
+  return [...lista].sort().reverse();
+};
+const opcionesMes = (meses, sel) => meses.map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${nombreMes(k)}</option>`).join('');
+const ordenMes = p => AGENTES.filter(a => p[a] !== undefined).sort((a, b) => p[b] - p[a]);
+let mesPuntos = '', mesVisto = '';
+function seccionFinales() {
+  const mes = mesPuntos || mesPorDefecto(), valores = estado.historico?.[mes] || estado.puntos;
+  const guardados = mesesGuardados(), ver = guardados.includes(mesVisto) ? mesVisto : guardados[0];
+  return `<form id="finales"><label class="campo ancho"><span>Puntos del mes de</span><select name="mes">${opcionesMes(mesesElegibles(), mes)}</select></label>
+    ${AGENTES.map(a => `<label class="campo"><span>${a}</span><input type="text" inputmode="decimal" name="${a}" value="${num2(valores[a] ?? 0)}" autocomplete="off"></label>`).join('')}<button class="pri ancho">Guardar puntos</button></form>
+    <details class="sub" data-sec="historico" ${abiertas.has('historico') ? 'open' : ''}><summary><b>Historial de puntos</b><span class="mu">Lo que tuvo cada uno en cada mes</span></summary>
+    ${ver ? `<label class="campo ancho"><span>Mes</span><select name="vermes">${opcionesMes(guardados, ver)}</select></label>
+      ${ordenMes(estado.historico[ver]).map((a, i) => `<div class="linea fila"><span><span class="pos">${i + 1}</span><b>${a}</b></span><b>${num2(estado.historico[ver][a])}</b></div>`).join('')}` : '<p class="mu">Todavía no hay meses guardados.</p>'}</details>`;
+}
+function miHistorial() {
+  const filas = mesesGuardados().filter(k => estado.historico[k][yo] !== undefined).map(k =>
+    `<div class="card fila"><div><b>${nombreMes(k)}</b><div class="mu">${ordenMes(estado.historico[k]).indexOf(yo) + 1}º de la bolsa</div></div><b>${num2(estado.historico[k][yo])}</b></div>`).join('');
+  return `<h3>Mi historial</h3>${filas || '<div class="card"><p class="mu">Todavía no hay meses guardados.</p></div>'}`;
+}
+
 // Puntos escritos directamente, sin desglose. Solo cambia los agentes cuyo total se ha modificado
-function guardarFinales(form, f) {
+async function guardarFinales(form, f) {
   const nuevos = AGENTES.map(a => [a, /^\s*\d{1,2}([.,]\d{1,2})?\s*$/.test(f[a]) ? Number(f[a].replace(',', '.')) : NaN]);
   const mal = nuevos.filter(([, v]) => !(v <= 10)).map(([a]) => a);
   if (mal.length) return alert(`Revisa ${mal.join(', ')}: escribe un número de 0 a 10, por ejemplo 7,50.`);
-  const cambiados = nuevos.filter(([a, v]) => v !== +estado.puntos[a].toFixed(2));
+  const mes = f.mes;
+  // Un mes anterior al último guardado solo va al historial: no cambia la clasificación
+  const vigente = mes >= (mesesGuardados()[0] || '2026-12');
+  const cambiados = vigente ? nuevos.filter(([a, v]) => v !== +estado.puntos[a].toFixed(2)) : [];
   document.activeElement.blur();
   delete form.dataset.sucio;
-  if (!cambiados.length) return pintar();
-  guardar(est => {
+  mesPuntos = mesVisto = mes;
+  const r = await guardar(est => {
     const actual = ordenar(est.puntos, est.detalle)[est.turno];
+    est.historico = { ...est.historico, [mes]:Object.fromEntries(nuevos) };
     for (const [a, v] of cambiados) { est.puntos[a] = v; if (est.detalle) delete est.detalle[a]; }
-    if (est.turno || est.pasadas) est.turno = ordenar(est.puntos, est.detalle).indexOf(actual);
-    anota(est, `Puntos finales: ${cambiados.map(([a, v]) => `${a} ${v.toFixed(2).replace('.', ',')}`).join(' · ')}`);
+    if (cambiados.length && (est.turno || est.pasadas)) est.turno = ordenar(est.puntos, est.detalle).indexOf(actual);
+    anota(est, `Puntos finales de ${nombreMes(mes).toLowerCase()} guardados`);
   });
+  pintar();
+  if (!r || r.committed) alert(`Puntos de ${nombreMes(mes).toLowerCase()} guardados.${vigente ? '' : ' Es un mes anterior: la clasificación actual no cambia.'}`);
 }
 
 // Recuadro de Gestión que está desplegado
@@ -667,12 +703,22 @@ $('#vista').oninput = e => {
     return;
   }
   const total = e.target.closest('#finales');
+  if (e.target.name === 'mes' || e.target.name === 'vermes') return;
   if (total) { total.dataset.sucio = 1; return; }
 };
 // Recordar qué apartados están abiertos
 $('#vista').addEventListener('toggle', e => { const id = e.target.dataset?.sec; if (id) e.target.open ? abiertas.add(id) : abiertas.delete(id); }, true);
 
 $('#vista').onchange = async e => {
+  if (e.target.name === 'vermes') { mesVisto = e.target.value; e.target.blur(); return pintar(); }
+  if (e.target.name === 'mes' && e.target.closest('#finales')) {
+    const frm = e.target.form;
+    mesPuntos = e.target.value;
+    const valores = estado.historico?.[mesPuntos] || estado.puntos;
+    AGENTES.forEach(a => frm.elements[a].value = num2(valores[a] ?? 0));
+    delete frm.dataset.sucio;
+    return;
+  }
   if (e.target.name === 'libre' && e.target.closest('#adjudicar')) {
     paraAdjudicar = e.target.value;
     e.target.form.elements.agente.innerHTML = opcionesAgente(estado.ofertas?.[paraAdjudicar]);
