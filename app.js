@@ -438,6 +438,7 @@ const vistas = {
       <label class="campo ancho"><span>Para</span><select name="agente" required>${opcionesAgente(estado.ofertas?.[paraAdjudicar] || libres()[0]?.[1])}</select></label><button class="pri ancho">Adjudicar</button></form>
       <form id="orden"><label class="campo ancho"><span>Quién elige ahora</span><select name="agente">${ordenar(estado.puntos, estado.detalle).map(a => `<option ${a === (leToca() || ordenar(estado.puntos, estado.detalle)[estado.turno]) ? 'selected' : ''}>${a}</option>`).join('')}</select></label><button class="ancho">Dar el turno de elegir</button></form>${estado.volver ? `<p class="mu">Después seguirá ${esc(estado.volver)}.</p>` : ''}`) +
     sec('excel', 'Importar cuadrante', 'Desde el Excel 7x7', `<p class="mu">Elige el archivo .xlsx. Sustituye las casillas de los días que traiga; los turnos asignados en la app se mantienen. No se guardan los motivos de baja.</p><input type="file" id="excel" accept=".xlsx">`) +
+    sec('finales', 'Puntos finales', 'Escribir solo el total de cada agente', `<form id="finales">${AGENTES.map(a => `<label class="campo"><span>${a}</span><input type="text" inputmode="decimal" name="${a}" value="${estado.puntos[a].toFixed(2).replace('.', ',')}" autocomplete="off"></label>`).join('')}<button class="pri ancho">Guardar puntos</button></form>`) +
     sec('baremo', 'Baremo del mes', 'Calcula los puntos según el art. 10', `<form id="baremo"><label class="campo ancho"><span>Agente</span><select name="agente">${AGENTES.map(a => `<option>${a}</option>`).join('')}</select></label>
       ${BAREMO.map(([t, tope, c]) => `<p class="mu ancho">${t} (máx. ${String(tope).replace('.', ',')})</p>${c.map(([k, n, v]) => num(k, `${n} · ${String(v).replace('.', ',')}`)).join('')}`).join('')}
       <p class="mu ancho">Asistencia y antigüedad</p><label class="campo ancho"><span>Ausencias del mes</span><select name="ausencia"><option value="no">Ninguna, sin retrasos</option><option value="corta">Justificada, hasta 2 jornadas, o retraso</option><option value="larga">Justificada, más de 2 jornadas (queda a 0)</option><option value="injust">Injustificada (queda a 0)</option></select></label>
@@ -457,11 +458,28 @@ let filtro = '';
 const llano = t => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const esDrive = u => /^https:\/\/(drive|docs)\.google\.com\//.test(u);
 
+// Puntos escritos directamente, sin desglose. Solo cambia los agentes cuyo total se ha modificado
+function guardarFinales(form, f) {
+  const nuevos = AGENTES.map(a => [a, /^\s*\d{1,2}([.,]\d{1,2})?\s*$/.test(f[a]) ? Number(f[a].replace(',', '.')) : NaN]);
+  const mal = nuevos.filter(([, v]) => !(v <= 10)).map(([a]) => a);
+  if (mal.length) return alert(`Revisa ${mal.join(', ')}: escribe un número de 0 a 10, por ejemplo 7,50.`);
+  const cambiados = nuevos.filter(([a, v]) => v !== +estado.puntos[a].toFixed(2));
+  document.activeElement.blur();
+  delete form.dataset.sucio;
+  if (!cambiados.length) return pintar();
+  guardar(est => {
+    const actual = ordenar(est.puntos, est.detalle)[est.turno];
+    for (const [a, v] of cambiados) { est.puntos[a] = v; if (est.detalle) delete est.detalle[a]; }
+    if (est.turno || est.pasadas) est.turno = ordenar(est.puntos, est.detalle).indexOf(actual);
+    anota(est, `Puntos finales: ${cambiados.map(([a, v]) => `${a} ${v.toFixed(2).replace('.', ',')}`).join(' · ')}`);
+  });
+}
+
 function pintar() {
   if (!estado) return;
   $('#yo').hidden = EN_LINEA;
   // No repintar mientras alguien está rellenando un formulario
-  const escribiendo = document.activeElement?.matches?.('#vista input, #vista select, #vista textarea') || (vista === 'gestion' && $('#baremo')?.dataset.sucio);
+  const escribiendo = document.activeElement?.matches?.('#vista input, #vista select, #vista textarea') || (vista === 'gestion' && ($('#baremo')?.dataset.sucio || $('#finales')?.dataset.sucio));
   const pest = document.querySelector('nav [data-v=gestion]');
   pest.hidden = !gestor(); pest.style.display = gestor() ? '' : 'none';
   if (vista === 'gestion' && !gestor()) vista = 'turnos';
@@ -596,6 +614,8 @@ $('#vista').oninput = e => {
     document.querySelectorAll('.doc').forEach(c => c.hidden = !c.dataset.n.includes(llano(filtro)));
     return;
   }
+  const total = e.target.closest('#finales');
+  if (total) { total.dataset.sucio = 1; return; }
   const f = e.target.closest('#baremo');
   if (!f) return;
   f.dataset.sucio = 1;
@@ -630,6 +650,8 @@ $('#vista').onchange = async e => {
 $('#vista').onsubmit = e => {
   e.preventDefault();
   const form = e.target, f = Object.fromEntries(new FormData(form));
+  // Puntos finales: si hay un dato mal, no se borra lo escrito
+  if (form.id === 'finales') return guardarFinales(form, f);
   document.activeElement.blur();
   delete form.dataset.sucio;
   form.reset();
