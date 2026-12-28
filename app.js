@@ -445,6 +445,7 @@ const vistas = {
       ${num('anios', 'Años en el Cuerpo · 0,05')}<p class="total ancho">Total: <output id="total">1,00</output> puntos</p><button class="pri ancho">Guardar puntos</button></form>`) +
     sec('avisos', 'Avisos por WhatsApp', 'Mensaje ya escrito', `<p class="mu">${esc(texto)}</p><div class="botones"><a class="boton pri" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(texto)}">Avisar del turno</a><a class="boton" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(resumen)}">Enviar turnos libres</a></div>`) +
     sec('log', 'Historial', 'Últimos movimientos', (estado.log || []).map(l => `<div class="linea">${esc(l.texto)}<div class="mu">${new Date(l.t).toLocaleString('es-ES', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })}</div></div>`).join('') || '<p class="mu">Todavía no hay movimientos.</p>') +
+    sec('manual', 'Manual', 'Cómo funciona y qué hacer si algo falla', `<div class="botones"><a class="boton pri" target="_blank" rel="noopener" href="manual.pdf">Abrir manual (PDF)</a></div>`) +
     sec('ajustes', 'Reparto y pruebas', 'Plazos y reinicio', `<div class="botones"><button data-a="primero">Empezar por el primero</button><button data-a="vencido">${EN_LINEA ? '12 h sin respuesta: pasar turno' : 'Simular 12 h sin respuesta'}</button>${EN_LINEA ? '' : '<button data-a="reiniciar">Reiniciar demo</button>'}</div>`);
   }
 };
