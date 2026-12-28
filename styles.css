@@ -133,3 +133,4 @@ header select{margin-left:auto}.sin-sesion #rueda{display:none}
 .ficha{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}.rango{font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--oro)}.divisa{width:170px;height:99px;margin-bottom:4px}
 .salir{color:#ff6b7f}
 .sub{margin-top:14px;border-top:1px solid var(--linea);padding-top:12px}.sub .linea{justify-content:space-between}.sub>.campo{margin-bottom:8px}.sub>.campo select{width:100%}
+.portada .frase{margin:12px 14px 4px;font-style:italic;font-weight:600;font-size:15px;line-height:1.4;color:var(--oro)}

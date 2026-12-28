@@ -11,7 +11,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '4.0';
+const VERSION = '4.1';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -336,6 +336,41 @@ function semana() {
     <span class="mu">${esc(pie)}${lista.some(x => x.k.x) ? ' · <span class="rojo">en rojo</span>, turno extra' : ''}</span></button>`;
 }
 
+// Una frase al día en el Inicio, según el día del mes
+const FRASES = [
+  'Servir es la forma más noble de estar.',
+  'Tu presencia ya es tranquilidad para alguien.',
+  'Detrás del uniforme, una persona que ayuda.',
+  'Nadie patrulla solo: somos equipo.',
+  'Cuidar del compañero también es servicio.',
+  'Calma, cabeza y respeto.',
+  'Primero volver a casa; después, todo lo demás.',
+  'Firme con los hechos, humano con las personas.',
+  'Mientras el pueblo duerme, alguien vela.',
+  'Cada turno cuenta, aunque nadie lo aplauda.',
+  'La paciencia también es autoridad.',
+  'Escuchar primero resuelve más.',
+  'Un saludo a tiempo también es seguridad.',
+  'Proteger empieza por estar atento.',
+  'El respeto se gana en cada intervención.',
+  'La calma se contagia: empieza tú.',
+  'Tu pueblo te conoce; que sea por tu buen trato.',
+  'No todos los días hay héroes; todos hay compromiso.',
+  'Hacer lo correcto, también cuando nadie mira.',
+  'Prevenir es la victoria que no se ve.',
+  'Chaleco puesto y cabeza fría.',
+  'La prisa no manda; el criterio, sí.',
+  'Una buena palabra desarma muchas tensiones.',
+  'Quien pide ayuda hoy, recordará cómo le trataste.',
+  'El compañero que avisa, cuida.',
+  'Descansar también es parte del servicio.',
+  'En casa te esperan: cuídate.',
+  'Noche larga, mente despierta.',
+  'La ley en la mano y el sentido común al lado.',
+  'Hoy también merece la pena.',
+  'Un mes más cuidando de los tuyos: gracias.',
+];
+
 const vistas = {
   inicio() {
     const hoy = iso(new Date()), toca = leToca();
@@ -354,7 +389,7 @@ const vistas = {
       extra = `<div class="card"><span class="mu">Tu próximo extra</span><div><b>${mio ? `${esc(dia(mio[1].fecha))} · ${TURNOS[mio[1].turno]}` : 'No tienes ninguno cogido'}</b></div></div>`;
     }
     return `<section class="portada"><img src="escudo.png" width="128" height="122" alt="">
-      <h2>${gestor() ? `Hola, ${JEFES[yo].toLowerCase()}` : `Hola, ${yo}`}</h2><p class="mu">${esc(fecha)}</p></section>
+      <h2>${gestor() ? `Hola, ${JEFES[yo]}` : `Hola, ${yo}`}</h2><p class="mu">${esc(fecha)}</p><p class="frase">«${FRASES[new Date().getDate() - 1]}»</p></section>
       ${gestor() ? '' : semana()}
       <div class="card ${toca === yo ? 'aviso' : 'turnoDe'}"><div class="fila"><div>${toca === yo ? '<b>Te toca elegir</b>' : toca ? `Ahora elige <b>${toca}</b>` : '<b>Reparto cerrado</b>'}</div>${ir('turnos', toca === yo ? 'Elegir turno' : 'Ver turnos', toca === yo ? 'pri' : '')}</div></div>
       <div class="datos">${datos}</div>${extra}
