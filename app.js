@@ -11,7 +11,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '3.7';
+const VERSION = '3.8';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -491,8 +491,8 @@ const periodo = k => { const [a, m] = k.split('-').map(Number), f = d => d.toLoc
 const mesesGuardados = () => Object.keys(estado.historico || {}).sort().reverse();
 const mesesElegibles = () => {
   const h = new Date(), lista = new Set(mesesGuardados());
-  for (let d = new Date(2026, 0, 15); d <= new Date(h.getFullYear(), h.getMonth() + 1, 15); d.setMonth(d.getMonth() + 1)) lista.add(claveMes(d));
-  return [...lista].sort().reverse();
+  for (let d = new Date(2026, 11, 15); d <= new Date(h.getFullYear(), h.getMonth() + 1, 15); d.setMonth(d.getMonth() + 1)) lista.add(claveMes(d));
+  return [...lista].sort();
 };
 const opcionesMes = (meses, sel) => meses.map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${nombreMes(k)}</option>`).join('');
 const ordenMes = p => AGENTES.filter(a => p[a] !== undefined).sort((a, b) => p[b] - p[a]);
