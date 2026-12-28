@@ -13,18 +13,6 @@ const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
-// Baremo del art. 10: bloque, tope y [clave, concepto, puntos por unidad]
-const BAREMO = [
-  ['Bloque 1 · Operativa', 3.5, [['ate','Atestados e informes',.5],['dil','Diligencias judiciales',.25],['aux','Auxilio humanitario',.2],['act','Actas LO 4/2015',.25]]],
-  ['Bloque 2 · Tráfico', 2.5, [['den','Denuncias de tráfico (mín. 5)',.1],['con','Controles preventivos',.3],['inm','Inmovilizaciones y retiradas',.2]]],
-  ['Bloque 3 · Administrativo', 2, [['not','Notificaciones',.1],['adm','Denuncias administrativas',.25],['ins','Inspecciones',.25]]]
-];
-function calcular(f) {
-  const b = BAREMO.map(([, tope, c]) => Math.min(tope, c.reduce((t, [k, , v]) => t + (k === 'den' && Number(f.den) < 5 ? 0 : (Number(f[k]) || 0) * v), 0)));
-  const anios = Math.max(0, Math.floor(Number(f.anios) || 0));
-  const total = ['larga','injust'].includes(f.ausencia) ? 0 : b[0] + b[1] + b[2] + (f.ausencia === 'no' ? 1 : 0) + Math.min(1, anios * .05);
-  return { total:+total.toFixed(2), b1:+b[0].toFixed(2), b2:+b[1].toFixed(2), anios };
-}
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
 const CODIGOS = { M:'Mañana', T:'Tarde', N:'Noche', MT:'10 a 18 h', L:'Libre', V:'Vacaciones', AP:'Asuntos pr.', BJ:'Baja', CP:'Compens.', HF:'Formación', EX:'Examen', HOS:'Hospital', OF:'Oficial' };
 // Online no se guardan motivos de salud: solo "No disponible"
@@ -453,10 +441,6 @@ const vistas = {
       <form id="orden"><label class="campo ancho"><span>Quién elige ahora</span><select name="agente">${ordenar(estado.puntos, estado.detalle).map(a => `<option ${a === (leToca() || ordenar(estado.puntos, estado.detalle)[estado.turno]) ? 'selected' : ''}>${a}</option>`).join('')}</select></label><button class="ancho">Dar el turno de elegir</button></form>${estado.volver ? `<p class="mu">Después seguirá ${esc(estado.volver)}.</p>` : ''}`) +
     sec('excel', 'Importar cuadrante', 'Desde el Excel 7x7', `<p class="mu">Elige el archivo .xlsx. Sustituye las casillas de los días que traiga; los turnos asignados en la app se mantienen. No se guardan los motivos de baja.</p><input type="file" id="excel" accept=".xlsx">`) +
     sec('finales', 'Puntos finales', 'Escribir solo el total de cada agente', `<form id="finales">${AGENTES.map(a => `<label class="campo"><span>${a}</span><input type="text" inputmode="decimal" name="${a}" value="${estado.puntos[a].toFixed(2).replace('.', ',')}" autocomplete="off"></label>`).join('')}<button class="pri ancho">Guardar puntos</button></form>`) +
-    sec('baremo', 'Baremo del mes', 'Calcula los puntos según el art. 10', `<form id="baremo"><label class="campo ancho"><span>Agente</span><select name="agente">${AGENTES.map(a => `<option>${a}</option>`).join('')}</select></label>
-      ${BAREMO.map(([t, tope, c]) => `<p class="mu ancho">${t} (máx. ${String(tope).replace('.', ',')})</p>${c.map(([k, n, v]) => num(k, `${n} · ${String(v).replace('.', ',')}`)).join('')}`).join('')}
-      <p class="mu ancho">Asistencia y antigüedad</p><label class="campo ancho"><span>Ausencias del mes</span><select name="ausencia"><option value="no">Ninguna, sin retrasos</option><option value="corta">Justificada, hasta 2 jornadas, o retraso</option><option value="larga">Justificada, más de 2 jornadas (queda a 0)</option><option value="injust">Injustificada (queda a 0)</option></select></label>
-      ${num('anios', 'Años en el Cuerpo · 0,05')}<p class="total ancho">Total: <output id="total">1,00</output> puntos</p><button class="pri ancho">Guardar puntos</button></form>`) +
     sec('avisos', 'Avisos por WhatsApp', 'Mensaje ya escrito', `<p class="mu">${esc(texto)}</p><div class="botones"><a class="boton pri" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(texto)}">Avisar del turno</a><a class="boton" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(resumen)}">Enviar turnos libres</a></div>`) +
     sec('log', 'Historial', 'Últimos movimientos', (estado.log || []).map(l => `<div class="linea">${esc(l.texto)}<div class="mu">${new Date(l.t).toLocaleString('es-ES', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })}</div></div>`).join('') || '<p class="mu">Todavía no hay movimientos.</p>') +
     sec('manual', 'Manual', 'Cómo funciona y qué hacer si algo falla', `<div class="botones"><a class="boton pri" target="_blank" rel="noopener" href="manual.pdf">Abrir manual (PDF)</a></div>`) +
@@ -510,7 +494,7 @@ function pintar() {
   if (!estado) return;
   $('#yo').hidden = EN_LINEA;
   // No repintar mientras alguien está rellenando un formulario
-  const escribiendo = document.activeElement?.matches?.('#vista input, #vista select, #vista textarea') || (vista === 'gestion' && ($('#baremo')?.dataset.sucio || $('#finales')?.dataset.sucio));
+  const escribiendo = document.activeElement?.matches?.('#vista input, #vista select, #vista textarea') || (vista === 'gestion' && $('#finales')?.dataset.sucio);
   const pest = document.querySelector('nav [data-v=gestion]');
   pest.hidden = !gestor(); pest.style.display = gestor() ? '' : 'none';
   if (vista === 'gestion' && !gestor()) vista = 'turnos';
@@ -657,10 +641,6 @@ $('#vista').oninput = e => {
   }
   const total = e.target.closest('#finales');
   if (total) { total.dataset.sucio = 1; return; }
-  const f = e.target.closest('#baremo');
-  if (!f) return;
-  f.dataset.sucio = 1;
-  $('#total').textContent = calcular(Object.fromEntries(new FormData(f))).total.toFixed(2).replace('.', ',');
 };
 // Recordar qué apartados están abiertos
 $('#vista').addEventListener('toggle', e => { const id = e.target.dataset?.sec; if (id) e.target.open ? abiertas.add(id) : abiertas.delete(id); }, true);
@@ -717,15 +697,6 @@ $('#vista').onsubmit = e => {
     if (form.dataset.tipo === 'mia') { guardarNotas([...misNotas(), nota]); pintar(); }
     else { const aviso = { ...nota, de:JEFES[yo], para:f.para || '' }; guardar(est => { est.avisos = [...(est.avisos || []), aviso]; anota(est, `Aviso de ${aviso.de} para ${aviso.para || 'todos'}`); }); }
   }
-  if (form.id === 'baremo') guardar(est => {
-    const r = calcular(f), actual = ordenar(est.puntos, est.detalle)[est.turno];
-    est.detalle ||= {};
-    est.detalle[f.agente] = { b1:r.b1, b2:r.b2, anios:r.anios };
-    est.puntos[f.agente] = r.total;
-    // Si la ronda no ha empezado, sigue por el primero de la lista nueva
-    if (est.turno || est.pasadas) est.turno = ordenar(est.puntos, est.detalle).indexOf(actual);
-    anota(est, `Puntos de ${f.agente}: ${r.total.toFixed(2).replace('.', ',')}`);
-  });
 };
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
