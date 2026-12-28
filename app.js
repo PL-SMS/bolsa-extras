@@ -11,6 +11,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
+const VERSION = '3.5';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -279,7 +280,7 @@ function tarjetaPendientes() {
   const p = porApuntar();
   return `<div class="card ${p.length ? 'aviso' : ''}"><b>${p.length ? `Por apuntar en el Drive: ${p.length} ${p.length === 1 ? 'turno' : 'turnos'}` : 'Cuadrante del Drive al día'}</b>
   ${p.map(([id, o]) => `<div class="fila linea"><div><b>${esc(o.agente)}</b> · ${TURNOS[o.turno].toLowerCase()} extra<div class="mu">${esc(dia(o.fecha))}</div></div><button data-a="apuntado" data-id="${esc(id)}">Apuntado</button></div>`).join('')}
-  ${p.length ? '<p class="mu">Se quitan solos cuando el Excel del Drive ya los tiene.</p>' : ''}${EN_LINEA ? `<div>${bloqueAvisos()}</div>` : ''}</div>`;
+  ${p.length ? '<p class="mu">Se quitan solos cuando el Excel del Drive ya los tiene.</p>' : ''}${EN_LINEA && estadoAvisos !== 'ok' ? `<div>${bloqueAvisos()}</div>` : ''}</div>`;
 }
 
 const elegirTurno = id => guardar(e => {
@@ -357,7 +358,6 @@ const vistas = {
       ${gestor() ? '' : semana()}
       <div class="card ${toca === yo ? 'aviso' : 'turnoDe'}"><div class="fila"><div>${toca === yo ? '<b>Te toca elegir</b>' : toca ? `Ahora elige <b>${toca}</b>` : '<b>Reparto cerrado</b>'}</div>${ir('turnos', toca === yo ? 'Elegir turno' : 'Ver turnos', toca === yo ? 'pri' : '')}</div></div>
       <div class="datos">${datos}</div>${extra}
-      ${EN_LINEA ? `<div class="botones"><button data-a="clave">Cambiar mi contraseña</button><button data-a="salir">Salir</button></div>` : ''}
       <div class="botones">${ir('cuadrante', 'Ver cuadrante')}${gestor() ? ir('gestion', 'Gestionar', 'pri') : ir('clasif', 'Clasificación')}</div>
       <h3>Tablón de avisos</h3><div class="corcho">${postits((estado.avisos || []).filter(n => gestor() || !n.para || n.para === yo), gestor() ? 'quitaraviso' : '') || '<p class="mu">No hay avisos.</p>'}</div>
       ${gestor() ? `<div class="card">${formNota('aviso', 'Escribe el aviso')}</div>`
@@ -373,10 +373,8 @@ const vistas = {
       ? `<div class="card aviso"><b>Te toca elegir</b><p class="mu">Coge un turno o pasa al siguiente.</p><button data-a="pasar">Renuncio esta vez</button></div>`
       : `<div class="card turnoDe">${toca ? `Ahora elige <b>${toca}</b>` : '<b>Reparto cerrado</b>'}</div>`;
     if (!gestor()) {
-      if (!('Notification' in window)) h += `<div class="card"><p class="mu">Para recibir avisos, añade la app a la pantalla de inicio y ábrela desde su icono.</p></div>`;
-      else if (Notification.permission === 'denied') h += `<div class="card"><p class="mu">Los avisos están bloqueados en los ajustes de este móvil.</p></div>`;
-      else if (Notification.permission === 'default' || estadoAvisos === 'fallo') h += `<div class="card"><button class="pri" data-a="permiso">Activar avisos</button>${estadoAvisos === 'fallo' ? '<p class="razon">No se han podido activar. Inténtalo de nuevo.</p>' : ''}</div>`;
-      else if (estadoAvisos === 'ok') h += `<div class="card"><span class="ok">✓ Avisos activados en este móvil</span></div>`;
+      const av = estadoAvisos === 'ok' ? '' : bloqueAvisos();
+      if (av) h += `<div class="card">${av}</div>`;
     } else if (EN_LINEA && toca) h += `<div class="card"><button data-a="avisar">Volver a avisar a ${toca}</button></div>`;
     vigentes().forEach(([id, o]) => {
       const no = !o.agente && !gestor() ? motivo(estado, yo, o) : '';
@@ -417,6 +415,33 @@ const vistas = {
     <div class="grupos">${[['Grupo 1', GRUPO1], ['Grupo 2', GRUPO2]].map(([nombre, g]) => `<div class="card"><b>${nombre}</b><p>${g.map(a => `<span>${a}</span>`).join('')}</p></div>`).join('')}</div>
     <div class="leyenda">${ley('M','Mañana')}${ley('T','Tarde')}${ley('N','Noche')}<i><s class="c-MT">M/T</s>Intermedio (oficiales)</i>${ley('V','Vacaciones')}${ley('AP','Asuntos propios')}${ley('CP','Compensación')}${ley('HF','Formación')}${ley('EX','Examen')}${ley('OF','Oficial')}${gestor() && !EN_LINEA ? ley('BJ','Baja') + ley('HOS','Hospital') : ley('ND','No disponible')}<i><s class="celda extra" style="height:22px;width:26px;color:var(--rojo)!important">N</s>Turno extra</i></div>`;
   },
+  ajustes() {
+    const fila = (t, sub, accion, der = '›') => `<button class="card fila ajuste" data-a="${accion}"><span><b>${t}</b><span class="mu">${sub}</span></span><span class="mu">${der}</span></button>`;
+    const sec = (id, t, sub, html) => `<details class="card" data-sec="${id}" ${abiertas.has(id) ? 'open' : ''}><summary><b>${t}</b><span class="mu">${sub}</span></summary>${html}</details>`;
+    const lineas = l => l.map(([t, x]) => `<div class="linea"><b>${t}</b><div class="mu">${x}</div></div>`).join('');
+    const jefe = gestor();
+    const ficha = jefe ? [JEFES[yo], 'Gestiona la bolsa de extras'] : [`Agente ${yo}`, `${GRUPO1.includes(yo) ? 'Grupo 1' : 'Grupo 2'} · ${ordenar(estado.puntos, estado.detalle).indexOf(yo) + 1}º en la bolsa · ${estado.puntos[yo].toFixed(2).replace('.', ',')} puntos`];
+    const avisos = estadoAvisos === 'ok' ? '<div class="card fila"><div><b>Avisos</b><div class="mu">Activados en este móvil</div></div><span class="ok">✓</span></div>'
+      : `<div class="card"><b>Avisos</b><div>${bloqueAvisos() || '<span class="mu">Activando…</span>'}</div></div>`;
+    return `<h3>Ajustes</h3>
+    <div class="card ficha"><span class="chapa">${jefe ? 'INS' : yo}</span><div><b>${ficha[0]}</b><div class="mu">${ficha[1]}</div></div></div>
+    ${EN_LINEA ? `<h3>Mi cuenta</h3>${fila('Cambiar contraseña', 'Mínimo 6 caracteres', 'clave')}` : ''}
+    <h3>Este móvil</h3>${EN_LINEA ? avisos : ''}${fila('Actualizar la app', `Versión ${VERSION}`, 'actualizar')}
+    <h3>Ayuda</h3>${sec('ayuda', 'Cómo funciona', 'Turnos, puntos y avisos', lineas([
+      ['Quién elige', 'Primero quien tiene más puntos. A igualdad, el número de agente más bajo.'],
+      ['Cuando te toca', 'Pulsa «Me lo quedo» y Aceptar, o «Renuncio esta vez» para que pase al siguiente. El plazo de 12 horas lo controla el inspector.'],
+      ['Turno bloqueado', 'No se puede coger si estás ausente, si ya trabajas ese turno o si ya doblas ese día.'],
+      ['Cuadrante', 'Los agentes solo lo consultan. Los turnos extra salen en rojo.'],
+      ['Avisos', 'Actívalos en esta pantalla, en cada móvil. Al cerrar sesión dejan de llegar.']]))}
+    ${sec('datos', 'Protección de datos', 'Qué se guarda y quién lo ve', '<p class="mu">Borrador pendiente de revisión por el Ayuntamiento.</p>' + lineas([
+      ['Qué se guarda', 'Número de agente (sin nombres ni teléfonos), cuadrante, puntos, turnos extra, avisos del tablón, enlaces a documentos, historial de movimientos y el identificador de cada móvil con avisos.'],
+      ['Salud', 'Al leer el cuadrante del Drive no se guardan los motivos de baja.'],
+      ['Quién lo ve', 'Solo las cuentas de la app: los agentes y el inspector.'],
+      ['Dónde está', 'En Firebase (Google), en servidores de Europa. Los avisos pasan por Cloudflare y van sin contenido.'],
+      ['Mi agenda', 'Tus notas personales se quedan solo en tu móvil.']]))}
+    ${jefe ? '<a class="card fila ajuste" href="manual.pdf" target="_blank" rel="noopener"><span><b>Manual de mantenimiento</b><span class="mu">PDF</span></span><span class="mu">›</span></a>' : ''}
+    ${EN_LINEA ? '<div class="botones"><button class="salir" data-a="salir">Cerrar sesión</button></div>' : ''}`;
+  },
   gestion() {
     const toca = leToca(), hoy = iso(new Date());
     const ausentes = [...MANDOS, ...AGENTES, ...FUERA].filter(a => AUSENCIAS.includes(casilla(a, hoy).c)), fuera = ausentes.length;
@@ -442,8 +467,7 @@ const vistas = {
     sec('excel', 'Importar cuadrante', 'Desde el Excel 7x7', `<p class="mu">Elige el archivo .xlsx. Sustituye las casillas de los días que traiga; los turnos asignados en la app se mantienen. No se guardan los motivos de baja.</p><input type="file" id="excel" accept=".xlsx">`) +
     sec('finales', 'Puntos finales', 'Escribir solo el total de cada agente', `<form id="finales">${AGENTES.map(a => `<label class="campo"><span>${a}</span><input type="text" inputmode="decimal" name="${a}" value="${estado.puntos[a].toFixed(2).replace('.', ',')}" autocomplete="off"></label>`).join('')}<button class="pri ancho">Guardar puntos</button></form>`) +
     sec('avisos', 'Avisos por WhatsApp', 'Mensaje ya escrito', `<p class="mu">${esc(texto)}</p><div class="botones"><a class="boton pri" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(texto)}">Avisar del turno</a><a class="boton" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(resumen)}">Enviar turnos libres</a></div>`) +
-    sec('log', 'Historial', 'Últimos movimientos', (estado.log || []).map(l => `<div class="linea">${esc(l.texto)}<div class="mu">${new Date(l.t).toLocaleString('es-ES', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })}</div></div>`).join('') || '<p class="mu">Todavía no hay movimientos.</p>') +
-    sec('manual', 'Manual', 'Cómo funciona y qué hacer si algo falla', `<div class="botones"><a class="boton pri" target="_blank" rel="noopener" href="manual.pdf">Abrir manual (PDF)</a></div>`) +
+    sec('log', 'Historial', 'Últimos movimientos', ((estado.log || []).map(l => `<div class="linea">${esc(l.texto)}<div class="mu">${new Date(l.t).toLocaleString('es-ES', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })}</div></div>`).join('') || '<p class="mu">Todavía no hay movimientos.</p>') + ((estado.log || []).length ? '<div class="botones"><button data-a="borrarlog">Borrar historial</button></div>' : '')) +
     sec('ajustes', 'Reparto y pruebas', 'Plazos y reinicio', `<div class="botones"><button data-a="primero">Empezar por el primero</button><button data-a="vencido">${EN_LINEA ? '12 h sin respuesta: pasar turno' : 'Simular 12 h sin respuesta'}</button>${EN_LINEA ? '' : '<button data-a="reiniciar">Reiniciar demo</button>'}</div>`);
   }
 };
@@ -509,6 +533,7 @@ function pintar() {
 
 $('#yo').innerHTML = AGENTES.map(a => `<option ${a === yo ? 'selected' : ''}>${a}</option>`).join('') + Object.entries(JEFES).map(([v, t]) => `<option value="${v}" ${yo === v ? 'selected' : ''}>${t}</option>`).join('');
 $('#yo').onchange = e => { yo = e.target.value; multi = false; marcadas.clear(); escribir('yo', yo); ultimoAvisado = ''; pintar(); };
+$('#rueda').onclick = () => { vista = vista === 'ajustes' ? 'inicio' : 'ajustes'; multi = false; marcadas.clear(); document.activeElement.blur(); pintar(); scrollTo(0, 0); };
 document.querySelector('nav').onclick = e => { const v = e.target.closest('button')?.dataset.v; if (v) { vista = v; multi = false; marcadas.clear(); document.activeElement.blur(); pintar(); } };
 
 // ---------- Editor de una casilla (solo gestor) ----------
@@ -627,6 +652,8 @@ $('#vista').onclick = async e => {
     if (!t.dataset.seguro) { t.dataset.seguro = 1; t.textContent = 'Pulsa otra vez para borrar todo'; return; }
     guardar(est => { Object.assign(est, inicial(), { detalle:{}, log:[], volver:'' }); });
   }
+  if (a === 'actualizar') navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => {}).finally(() => location.reload());
+  if (a === 'borrarlog' && gestor()) confirmar('¿Borrar el historial?', 'Se borran todos los movimientos apuntados hasta ahora. No cambia turnos, puntos ni cuadrante.', () => guardar(est => { est.log = []; }));
   if (a === 'primero') guardar(est => { est.turno = 0; est.pasadas = 0; est.volver = ''; anota(est, 'El reparto vuelve al primero'); });
   if (a === 'soltar') liberar(id);
   if (a === 'apuntado') guardar(est => { const o = est.ofertas?.[id]; if (!o?.agente) return false; o.apuntado = o.agente; });

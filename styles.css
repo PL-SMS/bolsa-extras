@@ -126,3 +126,9 @@ header select[hidden]{display:none}
 .d em{font-style:normal;font-weight:800;color:#ff6b7f;height:16px;line-height:16px;font-size:13px}.sem .rojo{color:#ff6b7f}
 .subp{display:flex;gap:4px;padding:4px;margin-bottom:12px;background:var(--card2);border:1px solid var(--linea);border-radius:16px}.subp button{flex:1;border:0;background:none;box-shadow:none;color:var(--mu);font-weight:700}.subp button.activo{background:linear-gradient(180deg,#f6dc94,var(--oro2));color:#1d1503}
 .dato.abierto{border-color:var(--oro2);box-shadow:0 0 12px #e8b84a55}
+#rueda{flex:none;background:none;border:0;box-shadow:none;padding:8px;line-height:0;color:var(--tx)}
+#rueda svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+header select{margin-left:auto}.sin-sesion #rueda{display:none}
+.ajuste{width:100%;text-align:left;text-decoration:none;color:var(--tx)}.ajuste b,.ajuste .mu{display:block}.ajuste .mu{font-weight:500}
+.ficha{display:flex;align-items:center;gap:14px}.chapa{flex:none;width:58px;height:58px;border-radius:50%;border:2px solid var(--oro);display:grid;place-items:center;font-weight:800}
+.salir{color:#ff6b7f}
