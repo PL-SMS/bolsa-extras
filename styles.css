@@ -124,3 +124,5 @@ header select[hidden]{display:none}
 .d.hoy{border:2px solid var(--oro2);box-shadow:0 0 12px #e8b84a55}.d small{font-size:11px;color:var(--mu)}.d>b{font-size:16px}
 .d i{font-style:normal;width:88%;max-width:34px;height:30px;line-height:30px;border-radius:8px;text-align:center;font-weight:800;font-size:13px}
 .d em{font-style:normal;font-weight:800;color:#ff6b7f;height:16px;line-height:16px;font-size:13px}.sem .rojo{color:#ff6b7f}
+.subp{display:flex;gap:4px;padding:4px;margin-bottom:12px;background:var(--card2);border:1px solid var(--linea);border-radius:16px}.subp button{flex:1;border:0;background:none;box-shadow:none;color:var(--mu);font-weight:700}.subp button.activo{background:linear-gradient(180deg,#f6dc94,var(--oro2));color:#1d1503}
+.dato.abierto{border-color:var(--oro2);box-shadow:0 0 12px #e8b84a55}

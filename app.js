@@ -83,7 +83,10 @@ function anota(e, texto) { e.log = [{ t:Date.now(), texto }, ...(e.log || [])].s
 const abiertas = new Set();
 const POS = { TM:1, TT:2, TN:3 };
 const lista = () => Object.entries(estado.ofertas || {}).sort((a, b) => a[1].fecha.localeCompare(b[1].fecha) || POS[a[1].turno] - POS[b[1].turno]);
-const libres = () => lista().filter(([, o]) => !o.agente && (!EN_LINEA || o.fecha >= iso(new Date())));
+const pasado = o => EN_LINEA && o.fecha < iso(new Date());
+// Los turnos ya pasados no salen en las listas; se conservan guardados y en el cuadrante
+const vigentes = () => lista().filter(([, o]) => !pasado(o));
+const libres = () => vigentes().filter(([, o]) => !o.agente);
 const abierta = () => libres().length > 0 && estado.pasadas < AGENTES.length;
 const leToca = () => abierta() ? ordenar(estado.puntos, estado.detalle)[estado.turno % AGENTES.length] : '';
 const dia = f => new Date(f + 'T12:00').toLocaleDateString('es-ES', { weekday:'long', day:'numeric', month:'short' });
@@ -237,7 +240,7 @@ function avanzar(e) {
 // Solo el inspector: liberar un turno (vuelve a elegir quien lo tenía), adjudicarlo y decidir quién elige
 function liberar(id) {
   const o = estado.ofertas?.[id];
-  if (!o?.agente) return;
+  if (!o?.agente || pasado(o)) return;
   confirmar(`¿Liberar el turno de ${o.agente}?`, `Turno de ${TURNOS[o.turno].toLowerCase()} · ${dia(o.fecha)}. ${o.agente} volverá a elegir.${yaApuntado(o) ? ' Ojo: ya está apuntado, quítalo también del Excel del Drive.' : ''}`, () => guardar(e => {
     const x = e.ofertas?.[id];
     if (!x?.agente) return false;
@@ -293,7 +296,7 @@ function tarjetaPendientes() {
 
 const elegirTurno = id => guardar(e => {
   const o = e.ofertas?.[id];
-  if (!o || o.agente || ordenar(e.puntos, e.detalle)[e.turno] !== yo) return false;
+  if (!o || o.agente || pasado(o) || ordenar(e.puntos, e.detalle)[e.turno] !== yo) return false;
   if (motivo(e, yo, o)) return false;
   o.agente = yo; e.pasadas = 0; avanzar(e);
   anota(e, `${yo} coge ${TURNOS[o.turno].toLowerCase()} del ${dia(o.fecha)}`);
@@ -353,7 +356,7 @@ const vistas = {
     let datos, extra = '';
     if (gestor()) {
       const fuera = [...MANDOS, ...AGENTES, ...FUERA].filter(a => AUSENCIAS.includes(casilla(a, hoy).c)).length;
-      datos = dato(libres().length, 'Turnos libres', 'turnos') + dato(lista().length - libres().length, 'Cubiertos', 'turnos') + dato(toca || '—', 'Elige ahora', 'turnos') + dato(fuera, 'Ausentes hoy', 'cuadrante');
+      datos = dato(libres().length, 'Turnos libres', 'turnos') + dato(vigentes().filter(([, o]) => o.agente).length, 'Cubiertos', 'turnos') + dato(toca || '—', 'Elige ahora', 'turnos') + dato(fuera, 'Ausentes hoy', 'cuadrante');
     } else {
       const k = casilla(yo, hoy), puesto = ordenar(estado.puntos, estado.detalle).indexOf(yo) + 1;
       datos = dato(k.c === 'L' ? 'Libre' : CODIGOS[k.c] + (k.c2 ? ' y ' + CODIGOS[k.c2].toLowerCase() : ''), 'Tu turno de hoy', 'cuadrante') + dato(`${puesto}º`, 'Tu puesto en la bolsa', 'clasif')
@@ -375,7 +378,10 @@ const vistas = {
   },
   turnos() {
     const toca = leToca();
-    let h = toca === yo
+    const pestanas = `<div class="subp">${[['pend', 'Pendientes'], ['hechos', 'Hechos']].map(([k, n]) => `<button data-a="sub" data-sub="${k}" class="${subturnos === k ? 'activo' : ''}" aria-pressed="${subturnos === k}">${n}</button>`).join('')}</div>`;
+    if (subturnos === 'hechos') return pestanas + turnosHechos();
+    let h = pestanas;
+    h += toca === yo
       ? `<div class="card aviso"><b>Te toca elegir</b><p class="mu">Coge un turno o pasa al siguiente.</p><button data-a="pasar">Renuncio esta vez</button></div>`
       : `<div class="card turnoDe">${toca ? `Ahora elige <b>${toca}</b>` : '<b>Reparto cerrado</b>'}</div>`;
     if (!gestor()) {
@@ -384,7 +390,7 @@ const vistas = {
       else if (Notification.permission === 'default' || estadoAvisos === 'fallo') h += `<div class="card"><button class="pri" data-a="permiso">Activar avisos</button>${estadoAvisos === 'fallo' ? '<p class="razon">No se han podido activar. Inténtalo de nuevo.</p>' : ''}</div>`;
       else if (estadoAvisos === 'ok') h += `<div class="card"><span class="ok">✓ Avisos activados en este móvil</span></div>`;
     } else if (EN_LINEA && toca) h += `<div class="card"><button data-a="avisar">Volver a avisar a ${toca}</button></div>`;
-    lista().forEach(([id, o]) => {
+    vigentes().forEach(([id, o]) => {
       const no = !o.agente && !gestor() ? motivo(estado, yo, o) : '';
       const der = o.agente ? `<span class="ok">✓ ${esc(o.agente)}</span>`
         : no ? '<span class="candado">Bloqueado</span>'
@@ -425,15 +431,23 @@ const vistas = {
   },
   gestion() {
     const toca = leToca(), hoy = iso(new Date());
-    const fuera = [...MANDOS, ...AGENTES, ...FUERA].filter(a => AUSENCIAS.includes(casilla(a, hoy).c)).length;
-    const dato = (n, t) => `<div class="card dato"><b>${n}</b><span class="mu">${t}</span></div>`;
+    const ausentes = [...MANDOS, ...AGENTES, ...FUERA].filter(a => AUSENCIAS.includes(casilla(a, hoy).c)), fuera = ausentes.length;
+    const dato = (n, t, k) => k ? `<button class="card dato ${desplegado === k ? 'abierto' : ''}" data-a="detalle" data-k="${k}" aria-expanded="${desplegado === k}"><b>${n}</b><span class="mu">${t} ${desplegado === k ? '▴' : '▾'}</span></button>` : `<div class="card dato"><b>${n}</b><span class="mu">${t}</span></div>`;
+    const fila = (a, b) => `<div class="linea"><b>${esc(a)}</b><div class="mu">${esc(b)}</div></div>`;
+    const detalles = {
+      libres:['Turnos libres', libres().map(([, o]) => fila(dia(o.fecha), TURNOS[o.turno])), 'No hay turnos libres.'],
+      cubiertos:['Turnos cubiertos', vigentes().filter(([, o]) => o.agente).map(([, o]) => fila(`${o.agente} · ${TURNOS[o.turno]}`, dia(o.fecha))), 'No hay turnos cubiertos.'],
+      ausentes:['No disponibles hoy', ausentes.map(a => { const c = casilla(a, hoy).c; return fila(a, PRIVADOS.includes(c) ? 'No disponible' : CODIGOS[c] || 'No disponible'); }), 'Hoy no falta nadie.'],
+    };
+    const d = detalles[desplegado];
+    const panel = d ? `<div class="card"><b>${d[0]}</b>${d[1].join('') || `<p class="mu">${d[2]}</p>`}</div>` : '';
     const sec = (id, t, sub, html) => `<details class="card" data-sec="${id}" ${abiertas.has(id) ? 'open' : ''}><summary><b>${t}</b><span class="mu">${sub}</span></summary>${html}</details>`;
     const texto = toca ? `Bolsa de extras: ${toca}, te toca elegir. Quedan ${libres().length} turnos libres.` : 'Bolsa de extras: reparto cerrado.';
     const resumen = `Turnos libres:\n${libres().map(([, o]) => `- ${dia(o.fecha)}, ${TURNOS[o.turno].toLowerCase()}`).join('\n') || 'ninguno'}`;
     const num = (k, t) => `<label class="campo"><span>${t}</span><input type="number" name="${k}" min="0" step="1" inputmode="numeric" placeholder="0"></label>`;
-    return tarjetaPendientes() + `<div class="datos">${dato(libres().length, 'Turnos libres')}${dato(lista().length - libres().length, 'Cubiertos')}${dato(toca || '—', 'Elige ahora')}${dato(fuera, 'Ausentes hoy')}</div>` +
+    return tarjetaPendientes() + `<div class="datos">${dato(libres().length, 'Turnos libres', 'libres')}${dato(vigentes().filter(([, o]) => o.agente).length, 'Cubiertos', 'cubiertos')}${dato(toca || '—', 'Elige ahora')}${dato(fuera, 'Ausentes hoy', 'ausentes')}</div>${panel}` +
     `<div class="card"><b>Ofertar un turno</b><form id="nueva"><input type="date" name="fecha" required><select name="turno">${Object.entries(TURNOS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><button class="pri">Publicar</button></form></div>` +
-    sec('lista', 'Turnos publicados', `${lista().length} en total`, lista().map(([id, o]) => `<div class="fila linea"><div>${esc(dia(o.fecha))}<div class="mu">${TURNOS[o.turno]} · ${o.agente || 'libre'}</div></div><div>${o.agente ? `<button data-a="soltar" data-id="${esc(id)}">Liberar</button> ` : ''}<button data-a="borrar" data-id="${esc(id)}" aria-label="Borrar turno">Borrar</button></div></div>`).join('') || '<p class="mu">No hay turnos.</p>') +
+    sec('lista', 'Turnos publicados', `${vigentes().length} en total`, vigentes().map(([id, o]) => `<div class="fila linea"><div>${esc(dia(o.fecha))}<div class="mu">${TURNOS[o.turno]} · ${o.agente || 'libre'}</div></div><div>${o.agente ? `<button data-a="soltar" data-id="${esc(id)}">Liberar</button> ` : ''}<button data-a="borrar" data-id="${esc(id)}" aria-label="Borrar turno">Borrar</button></div></div>`).join('') || '<p class="mu">No hay turnos.</p>') +
     sec('adjudicar', 'Adjudicar turno y orden', 'Dar un turno o decidir quién elige', `<form id="adjudicar"><label class="campo ancho"><span>Turno libre</span><select name="libre" required>${libres().map(([id, o]) => `<option value="${esc(id)}" ${id === paraAdjudicar ? 'selected' : ''}>${esc(dia(o.fecha))} · ${TURNOS[o.turno]}</option>`).join('') || '<option value="">No hay turnos libres</option>'}</select></label>
       <label class="campo ancho"><span>Para</span><select name="agente" required>${opcionesAgente(estado.ofertas?.[paraAdjudicar] || libres()[0]?.[1])}</select></label><button class="pri ancho">Adjudicar</button></form>
       <form id="orden"><label class="campo ancho"><span>Quién elige ahora</span><select name="agente">${ordenar(estado.puntos, estado.detalle).map(a => `<option ${a === (leToca() || ordenar(estado.puntos, estado.detalle)[estado.turno]) ? 'selected' : ''}>${a}</option>`).join('')}</select></label><button class="ancho">Dar el turno de elegir</button></form>${estado.volver ? `<p class="mu">Después seguirá ${esc(estado.volver)}.</p>` : ''}`) +
@@ -474,6 +488,22 @@ function guardarFinales(form, f) {
     if (est.turno || est.pasadas) est.turno = ordenar(est.puntos, est.detalle).indexOf(actual);
     anota(est, `Puntos finales: ${cambiados.map(([a, v]) => `${a} ${v.toFixed(2).replace('.', ',')}`).join(' · ')}`);
   });
+}
+
+// Recuadro de Gestión que está desplegado
+let desplegado = '';
+
+// Subpestaña «Hechos»: turnos extra asignados cuya fecha ya pasó, del más reciente al más antiguo
+let subturnos = 'pend';
+function turnosHechos() {
+  const hechos = lista().filter(([, o]) => o.agente && pasado(o)).reverse();
+  let mes = '';
+  return hechos.map(([id, o]) => {
+    const m = new Date(o.fecha + 'T12:00').toLocaleDateString('es-ES', { month:'long', year:'numeric' });
+    const titulo = m !== mes ? `<h3>${m[0].toUpperCase() + m.slice(1)}</h3>` : '';
+    mes = m;
+    return titulo + `<div class="card fila"><div><b>${esc(o.agente)}</b>${o.agente === yo ? ' (tú)' : ''} · ${TURNOS[o.turno]}<div class="mu">${esc(dia(o.fecha))}</div></div>${gestor() ? `<button data-a="quitarhecho" data-id="${esc(id)}" aria-label="Quitar del registro">✕</button>` : ''}</div>`;
+  }).join('') || '<div class="card"><p class="mu">Todavía no hay turnos extra hechos.</p></div>';
 }
 
 function pintar() {
@@ -565,6 +595,16 @@ $('#vista').onclick = async e => {
   const t = e.target.closest('button');
   if (!t) return;
   const { a, id } = t.dataset;
+  if (a === 'detalle') { desplegado = desplegado === t.dataset.k ? '' : t.dataset.k; return pintar(); }
+  if (a === 'sub') { subturnos = t.dataset.sub; return pintar(); }
+  if (a === 'quitarhecho' && gestor()) {
+    const o = estado.ofertas?.[id];
+    if (o) confirmar('¿Quitar este turno del registro?', `${o.agente} · ${TURNOS[o.turno]} · ${dia(o.fecha)}. Solo si no llegó a hacerse.`, () => guardar(est => {
+      if (!est.ofertas?.[id]) return false;
+      anota(est, `Quitado del registro: ${o.agente}, ${TURNOS[o.turno].toLowerCase()} del ${dia(o.fecha)}`);
+      delete est.ofertas[id];
+    }));
+  }
   if (a === 'casilla' && gestor()) {
     if (!multi) return editar([[t.dataset.ag, t.dataset.f]]);
     const k = t.dataset.ag + '|' + t.dataset.f;
