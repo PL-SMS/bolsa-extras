@@ -11,7 +11,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '4.8';
+const VERSION = '4.9';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -424,7 +424,7 @@ const vistas = {
   turnos() {
     const toca = leToca();
     const pestanas = `<div class="subp">${[['pend', 'Pendientes'], ['hechos', 'Realizados']].map(([k, n]) => `<button data-a="sub" data-sub="${k}" class="${subturnos === k ? 'activo' : ''}" aria-pressed="${subturnos === k}">${n}</button>`).join('')}</div>`;
-    if (subturnos === 'hechos') return pestanas + turnosHechos();
+    if (subturnos === 'hechos') return pestanas + vistaHechos();
     let h = pestanas;
     h += toca === yo
       ? `<div class="card aviso"><b>Te toca elegir</b><p class="mu">Coge un turno o pasa al siguiente.</p><button data-a="pasar">Renuncio esta vez</button></div>`
@@ -618,27 +618,10 @@ const hechosTodos = prefijo => AGENTES.flatMap(a => hechosDe(a, prefijo).map(t =
   const [id] = Object.entries(estado.ofertas || {}).find(([, o]) => o.agente === a && o.fecha === t.fecha && o.turno === t.turno) || [];
   return { ...t, agente:a, id, motivo:id ? motivoDe(id) || '' : '' };
 })).sort((x, y) => y.fecha.localeCompare(x.fecha) || POS[x.turno] - POS[y.turno] || AGENTES.indexOf(x.agente) - AGENTES.indexOf(y.agente));
-const porAgente = l => AGENTES.map(a => [a, l.filter(t => t.agente === a).length]).filter(([, n]) => n).map(([a, n]) => `${a}: ${n}`).join(' · ');
 const esEspecial = t => !!ESPECIALES[t.fecha.slice(5)]?.includes(t.turno);
 function resumen(l) {
   const n = k => l.filter(t => t.turno === k).length, e = l.filter(esEspecial).length;
   return `${l.length} ${l.length === 1 ? 'turno' : 'turnos'}: ${n('TM')} de mañana, ${n('TT')} de tarde, ${n('TN')} de noche${e ? `. ${e} de especial consideración` : ''}`;
-}
-function misHechos() {
-  const hoy = iso(new Date()), todos = misExtras(yo), actual = hoy.slice(0, 4);
-  const anios = [...new Set([actual, ...todos.filter(t => t.fecha < hoy).map(t => t.fecha.slice(0, 4))])].sort().reverse();
-  const anio = anios.includes(anioSel) ? anioSel : actual;
-  const delAnio = hechosDe(yo, anio), delMes = hechosDe(yo, hoy.slice(0, 7)), sinHacer = todos.filter(t => t.fecha >= hoy).length;
-  const sec = (id, t, sub, html) => `<details class="card" data-sec="${id}" ${abiertas.has(id) ? 'open' : ''}><summary><b>${t}</b><span class="mu">${sub}</span></summary>${html}</details>`;
-  const botones = p => `<div class="botones"><button data-a="pdf" data-p="${p}">PDF</button><button data-a="excel" data-p="${p}">Excel</button></div>`;
-  const dato = (n, t) => `<div class="card dato"><b>${n}</b><span class="mu">${t}</span></div>`;
-  const meses = [...new Set(delAnio.map(t => t.fecha.slice(0, 7)))];
-  return `${anios.length > 1 ? `<label class="campo"><span>Año</span><select name="anio">${anios.map(y => `<option ${y === anio ? 'selected' : ''}>${y}</option>`).join('')}</select></label>` : ''}
-    <div class="datos dos">${dato(delAnio.length, `turnos realizados en ${anio}`)}${dato(delMes.length, `en ${nomMes(hoy.slice(0, 7)).split(' ')[0].toLowerCase()}`)}</div>
-    ${sinHacer ? `<p class="mu">Adjudicados y aún sin realizar: ${sinHacer}.</p>` : ''}
-    ${delAnio.length ? `<div class="card"><b>Resumen de ${anio}</b><div class="mu">${resumen(delAnio)}</div>${botones(anio)}</div>` : '<div class="card"><p class="mu">Todavía no tienes turnos extra realizados.</p></div>'}
-    ${meses.map(m => { const l = delAnio.filter(t => t.fecha.startsWith(m));
-      return sec('mes' + m, nomMes(m), resumen(l), l.map(t => `<div class="linea">${esc(dia(t.fecha))} · ${TURNOS[t.turno]}${esEspecial(t) ? ' <span class="ok">★</span>' : ''}</div>`).join('') + botones(m)); }).join('')}`;
 }
 // En el móvil se abre el menú de compartir; en el ordenador se descarga
 async function entregar(nombre, datos, tipo) {
@@ -649,22 +632,119 @@ async function entregar(nombre, datos, tipo) {
   const e = Object.assign(document.createElement('a'), { href:URL.createObjectURL(f), download:nombre });
   document.body.append(e); e.click(); e.remove();
 }
-// PDF sencillo, sin librerías, para que funcione sin conexión
-function crearPDF(lineas) {
-  const limpio = t => [...t].map(c => c.charCodeAt(0) < 256 ? c : '-').join('').replace(/[\\()]/g, '\\$&');
-  const hojas = [];
-  for (let i = 0; i < lineas.length; i += 46) hojas.push(lineas.slice(i, i + 46));
-  const obj = ['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Count ${hojas.length}/Kids[${hojas.map((_, i) => `${4 + i * 2} 0 R`).join(' ')}]>>`,
-    '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>'];
-  hojas.forEach((h, i) => {
-    const t = `BT /F1 11 Tf 16 TL 56 790 Td ${h.map(l => `(${limpio(l)}) Tj T*`).join(' ')} ET`;
-    obj.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + i * 2} 0 R>>`, `<</Length ${t.length}>>\nstream\n${t}\nendstream`);
+// PDF sin librerías, para que funcione sin conexión
+const logo = new Image(); logo.src = 'escudo.png';
+const medida = document.createElement('canvas').getContext('2d');
+const ancho = (t, s, negrita) => { medida.font = `${negrita ? 'bold ' : ''}${s * 10}px Helvetica, Arial, sans-serif`; return medida.measureText(t).width / 10; };
+const AZUL = '.08 .13 .24', ORO = '.79 .64 .15', CREMA = '.94 .89 .74', GRIS = '.35 .35 .35', CLARO = '.956 .965 .98', RAYA = '.87 .89 .93';
+function escudoJPG() {
+  if (!logo.complete || !logo.naturalWidth) return '';
+  const c = document.createElement('canvas'); c.width = 200; c.height = Math.round(200 * logo.naturalHeight / logo.naturalWidth);
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(logo, 0, 0, c.width, c.height);
+  return { datos:atob(c.toDataURL('image/jpeg', .92).split(',')[1]), w:c.width, h:c.height };
+}
+// Página A4 (595 x 842). Las coordenadas «y» se miden desde arriba
+function documento() {
+  const hojas = [], img = escudoJPG();
+  const limpio = t => [...String(t)].map(c => c.charCodeAt(0) < 256 ? c : '-').join('').replace(/[\\()]/g, '\\$&');
+  const d = {
+    y:0,
+    caja(x, y, w, h, color) { hojas.at(-1).push(`${color} rg ${x} ${842 - y - h} ${w} ${h} re f`); },
+    texto(t, x, y, s = 10, { negrita, color = AZUL, alin } = {}) {
+      const dx = alin ? ancho(t, s, negrita) / (alin === 'centro' ? 2 : 1) : 0;
+      hojas.at(-1).push(`BT /${negrita ? 'F2' : 'F1'} ${s} Tf ${color} rg ${(x - dx).toFixed(1)} ${842 - y} Td (${limpio(t)}) Tj ET`);
+    },
+    hoja(titulo, periodo) {
+      hojas.push([]);
+      if (img) { const h = 52 * img.h / img.w; hojas.at(-1).push(`q 52 0 0 ${h.toFixed(1)} 42 ${(842 - 36 - h).toFixed(1)} cm /Im1 Do Q`); }
+      d.texto('POLICÍA LOCAL DE SAN MIGUEL DE SALINAS', 104, 58, 12.5, { negrita:true });
+      d.texto('Ayuntamiento de San Miguel de Salinas (Alicante)', 104, 73, 9, { color:GRIS });
+      d.texto('Bolsa de servicios', 553, 58, 9, { color:GRIS, alin:'der' });
+      d.texto('extraordinarios', 553, 70, 9, { color:GRIS, alin:'der' });
+      d.caja(42, 96, 511, 2.2, AZUL);
+      d.texto(titulo, 42, 124, 14, { negrita:true });
+      d.texto(periodo, 42, 140, 10, { color:GRIS });
+      d.y = 156;
+    },
+    bytes(nota) {
+      hojas.forEach((h, i) => {
+        h.push(`${RAYA} rg 42 40 511 .8 re f`);
+        h.push(`BT /F1 7.5 Tf ${GRIS} rg 42 28 Td (${limpio(nota)}) Tj ET`, `BT /F1 7.5 Tf ${GRIS} rg 505 28 Td (${limpio(`Página ${i + 1} de ${hojas.length}`)}) Tj ET`);
+      });
+      const base = img ? 6 : 5;
+      const obj = ['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Count ${hojas.length}/Kids[${hojas.map((_, i) => `${base + i * 2} 0 R`).join(' ')}]>>`,
+        '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>'];
+      if (img) obj.push(`<</Type/XObject/Subtype/Image/Width ${img.w}/Height ${img.h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${img.datos.length}>>\nstream\n${img.datos}\nendstream`);
+      hojas.forEach((h, i) => {
+        const t = h.join('\n');
+        obj.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>${img ? '/XObject<</Im1 5 0 R>>' : ''}>>/Contents ${base + 1 + i * 2} 0 R>>`, `<</Length ${t.length}>>\nstream\n${t}\nendstream`);
+      });
+      let pdf = '%PDF-1.4\n';
+      const pos = obj.map((o, i) => { const p = pdf.length; pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; return p; });
+      const x = pdf.length;
+      pdf += `xref\n0 ${obj.length + 1}\n0000000000 65535 f \n${pos.map(p => String(p).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<</Size ${obj.length + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`;
+      return Uint8Array.from(pdf, c => c.charCodeAt(0));
+    }
+  };
+  return d;
+}
+function informePDF(l, periodo, titulo) {
+  const jefe = gestor(), doc = documento(), sub = `${titulo} · ${jefe ? 'Todos los agentes' : 'Agente ' + yo}`;
+  const esp = l.filter(esEspecial).length;
+  doc.hoja('SERVICIOS EXTRAORDINARIOS REALIZADOS', sub);
+  [[l.length, 'TURNOS REALIZADOS'], [cuantos(l, 'TM'), 'DE MAÑANA'], [cuantos(l, 'TT'), 'DE TARDE'], [cuantos(l, 'TN'), 'DE NOCHE']].forEach(([n, t], i) => {
+    const x = 42 + i * 130;
+    doc.caja(x, doc.y, 121, 3, ORO); doc.caja(x, doc.y + 3, 121, 40, CLARO);
+    doc.texto(String(n), x + 9, doc.y + 25, 17, { negrita:true }); doc.texto(t, x + 9, doc.y + 37, 7.5, { color:GRIS });
   });
-  let pdf = '%PDF-1.4\n';
-  const pos = obj.map((o, i) => { const p = pdf.length; pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; return p; });
-  const x = pdf.length;
-  pdf += `xref\n0 ${obj.length + 1}\n0000000000 65535 f \n${pos.map(p => String(p).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<</Size ${obj.length + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`;
-  return Uint8Array.from(pdf, c => c.charCodeAt(0));
+  doc.y += 64;
+  // Tabla resumen: por agente para el inspector, por mes para el agente
+  const grupos = jefe ? AGENTES.map(a => [a, l.filter(t => t.agente === a)]).filter(([, x]) => x.length)
+    : [...new Set(l.map(t => t.fecha.slice(0, 7)))].map(m => [nomMes(m), l.filter(t => t.fecha.startsWith(m))]);
+  const cols = [jefe ? 'Agente' : 'Mes', 'Mañana', 'Tarde', 'Noche', ...(esp ? ['Especiales'] : []), 'Total'], w1 = 100, wr = (511 - w1) / (cols.length - 1);
+  const linea = (celdas, fondo, negrita, color) => {
+    if (doc.y > 770) doc.hoja('RESUMEN', sub);
+    if (fondo) doc.caja(42, doc.y, 511, 19, fondo);
+    celdas.forEach((c, i) => doc.texto(String(c), 42 + (i ? w1 + wr * (i - 1) + wr / 2 : w1 / 2), doc.y + 13, 9.5, { negrita:negrita || i === 0 || i === cols.length - 1, color, alin:'centro' }));
+    doc.y += 19;
+    doc.caja(42, doc.y, 511, .6, RAYA);
+  };
+  const cifras = x => [cuantos(x, 'TM'), cuantos(x, 'TT'), cuantos(x, 'TN'), ...(esp ? [x.filter(esEspecial).length] : []), x.length];
+  doc.texto(jefe ? 'RESUMEN POR AGENTE' : 'RESUMEN POR MES', 42, doc.y, 10, { negrita:true }); doc.y += 8;
+  linea(cols, AZUL, true, '1 1 1');
+  grupos.forEach(([n, x], i) => linea([n, ...cifras(x)], i % 2 ? '' : CLARO));
+  linea(['TOTAL', ...cifras(l)], CREMA, true);
+  // Detalle en dos columnas
+  let col = 0, y = 0;
+  const nueva = () => { doc.hoja(jefe ? 'DETALLE POR AGENTE' : 'DETALLE POR MES', sub); col = 0; y = doc.y; };
+  const sitio = alto => { if (y + alto <= 785) return false; if (col) nueva(); else { col = 1; y = doc.y; } return true; };
+  const corta = (t, max, s) => { while (ancho(t, s) > max) t = t.slice(0, -2) + '…'; return t.replace('…', '...'); };
+  if (l.length) nueva();
+  grupos.forEach(([nombre, x]) => {
+    const cabeza = sigue => {
+      const x0 = 42 + col * 263;
+      doc.caja(x0, y, 248, 18, CREMA); doc.caja(x0, y, 3, 18, AZUL);
+      doc.texto(`${jefe ? 'Agente ' : ''}${nombre}${sigue ? ' (sigue)' : ''}`, x0 + 9, y + 12.5, 9.5, { negrita:true });
+      doc.texto(`${x.length} ${plural(x.length)}`, x0 + 241, y + 12.5, 9.5, { negrita:true, alin:'der' });
+      y += 18;
+    };
+    sitio(48); cabeza();
+    x.forEach((t, i) => {
+      const alto = t.motivo ? 26 : 15;
+      if (sitio(alto)) cabeza(true);
+      const x0 = 42 + col * 263, f = new Date(t.fecha + 'T12:00');
+      if (i % 2) doc.caja(x0, y, 248, alto, CLARO);
+      doc.texto(t.fecha.split('-').reverse().join('/'), x0 + 9, y + 10.5, 8.5);
+      doc.texto(mayus(f.toLocaleDateString('es-ES', { weekday:'long' })), x0 + 88, y + 10.5, 8.5);
+      doc.texto(TURNOS[t.turno] + (esEspecial(t) ? ' *' : ''), x0 + 172, y + 10.5, 8.5);
+      if (t.motivo) doc.texto(corta('Motivo: ' + t.motivo, 232, 7.5), x0 + 9, y + 21, 7.5, { color:GRIS });
+      y += alto;
+      doc.caja(x0, y, 248, .5, RAYA);
+    });
+    y += 11;
+  });
+  if (esp) doc.texto('* Servicio de especial consideración (art. 4.3 del Reglamento de servicios extraordinarios).', 42, 794, 7.5, { color:GRIS });
+  return doc.bytes(`Resumen ${jefe ? 'interno' : 'personal'}, sin valor de certificado · Generado el ${new Date().toLocaleDateString('es-ES')}`);
 }
 function informe(formato, periodo) {
   const jefe = gestor(), l = (jefe ? hechosTodos(periodo) : hechosDe(yo, periodo)).reverse();
@@ -678,26 +758,49 @@ function informe(formato, periodo) {
     const csv = [[jefe ? 'Agentes' : 'Agente', jefe ? 'Todos' : yo], ['Periodo', titulo], [], cab, ...filas, [], ['Total', l.length]].map(f => f.map(celda).join(';')).join('\r\n');
     return entregar(nombre + '.csv', '\ufeff' + csv, 'text/csv');
   }
-  const lineas = filas.flatMap((f, i) => [f.slice(0, jefe ? 5 : 4).filter(Boolean).join('  ·  '), ...(jefe && l[i].motivo ? [`      Motivo: ${l[i].motivo}`] : [])]);
-  entregar(nombre + '.pdf', crearPDF(['Policía Local de San Miguel de Salinas', 'Turnos extraordinarios realizados', `${quien} · ${titulo}`, '',
-    ...lineas, '', resumen(l), ...(jefe ? porAgente(l).match(/.{1,85}(?: · |$)/g) || [] : []), '', `Generado el ${new Date().toLocaleDateString('es-ES')}. Resumen ${jefe ? 'interno' : 'personal'}, sin valor de certificado.`]), 'application/pdf');
+  entregar(nombre + '.pdf', informePDF(l, periodo, titulo), 'application/pdf');
 }
-function turnosHechos() {
-  if (!gestor()) return misHechos();
-  const hoy = iso(new Date()), actual = hoy.slice(0, 4), todo = hechosTodos('');
+const HORAS = { TM:'05:50 a 14:10', TT:'13:50 a 22:10', TN:'21:50 a 06:10' }; // Acuerdo, art. 4.1
+const cuantos = (l, k) => l.filter(t => t.turno === k).length;
+const plural = n => n === 1 ? 'turno' : 'turnos';
+const barra = l => `<div class="barra3">${['TM','TT','TN'].filter(k => cuantos(l, k)).map(k => `<i class="${k}" style="flex:${cuantos(l, k)}"></i>`).join('')}</div>`;
+const tres = l => `<div class="tres">${['TM','TT','TN'].map(k => `<div><b>${cuantos(l, k)}</b><span class="mu"><i class="punto ${k}"></i>${TURNOS[k]}</span></div>`).join('')}</div>`;
+const desplegable = (id, clase, cabeza, html) => `<details class="${clase}" data-sec="${id}" ${abiertas.has(id) ? 'open' : ''}><summary>${cabeza}</summary>${html}</details>`;
+const botones = p => `<div class="botones"><button class="pri" data-a="pdf" data-p="${p}">Informe PDF</button><button data-a="excel" data-p="${p}">Excel</button></div>`;
+function ficha(t) {
+  const d = new Date(t.fecha + 'T12:00'), mes = d.toLocaleDateString('es-ES', { month:'short' }).replace('.', '');
+  const pie = [HORAS[t.turno], esEspecial(t) ? '★ Especial' : ''].filter(Boolean).join(' · ');
+  const nota = gestor() ? (t.motivo ? `Motivo: ${t.motivo}` : t.id ? '' : 'Apuntado en el cuadrante') : '';
+  return `<div class="dia"><div class="cal"><b>${d.getDate()}</b><small>${mes}</small></div><div class="crece"><b>${mayus(d.toLocaleDateString('es-ES', { weekday:'long' }))}</b><div class="mu">${pie}</div>${nota ? `<div class="mu">${esc(nota)}</div>` : ''}</div><span class="chip ${t.turno}">${TURNOS[t.turno]}</span>${gestor() && t.id ? `<button data-a="quitarhecho" data-id="${esc(t.id)}" aria-label="Quitar del registro">✕</button>` : ''}</div>`;
+}
+function porAgentes(l, mes) {
+  const max = Math.max(...AGENTES.map(a => l.filter(t => t.agente === a).length), 1);
+  return AGENTES.map(a => {
+    const x = l.filter(t => t.agente === a);
+    return x.length ? desplegable(`${mes}-${a}`, 'ag', `<b>${a}</b><span class="carril"><span style="width:${x.length / max * 100}%">${barra(x)}</span></span><b>${x.length}</b>`, x.map(ficha).join('')) : '';
+  }).join('');
+}
+function vistaHechos() {
+  const jefe = gestor(), hoy = iso(new Date()), actual = hoy.slice(0, 4), mesHoy = hoy.slice(0, 7);
+  const todo = jefe ? hechosTodos('') : hechosDe(yo, '');
   const anios = [...new Set([actual, ...todo.map(t => t.fecha.slice(0, 4))])].sort().reverse();
   const anio = anios.includes(anioSel) ? anioSel : actual;
-  const delAnio = todo.filter(t => t.fecha.startsWith(anio)), delMes = todo.filter(t => t.fecha.startsWith(hoy.slice(0, 7)));
-  const sec = (id, t, sub, html) => `<details class="card" data-sec="${id}" ${abiertas.has(id) ? 'open' : ''}><summary><b>${t}</b><span class="mu">${sub}</span></summary>${html}</details>`;
-  const botones = p => `<div class="botones"><button data-a="pdf" data-p="${p}">PDF</button><button data-a="excel" data-p="${p}">Excel</button></div>`;
-  const dato = (t, n) => `<div class="card dato"><span class="mu">${t}</span><b>${n}</b><span class="mu">${n === 1 ? 'turno realizado' : 'turnos realizados'}</span></div>`;
-  const fila = t => `<div class="fila linea"><div><b>${t.agente}</b> · ${TURNOS[t.turno]}${esEspecial(t) ? ' <span class="ok">★</span>' : ''}<div class="mu">${esc(dia(t.fecha))}</div>${t.motivo ? `<div class="mu">Motivo: ${esc(t.motivo)}</div>` : t.id ? '' : '<div class="mu">Apuntado en el cuadrante</div>'}</div>${t.id ? `<button data-a="quitarhecho" data-id="${esc(t.id)}" aria-label="Quitar del registro">✕</button>` : ''}</div>`;
-  const meses = [...new Set(delAnio.map(t => t.fecha.slice(0, 7)))];
+  const delAnio = todo.filter(t => t.fecha.startsWith(anio)), delMes = todo.filter(t => t.fecha.startsWith(mesHoy));
+  const sinHacer = jefe ? 0 : misExtras(yo).filter(t => t.fecha >= hoy).length;
+  const nombreHoy = nomMes(mesHoy).replace(' de ', ' '), mesSolo = nombreHoy.split(' ')[0];
+  const lado = jefe ? `<div class="lado"><div class="mu">AÑO ${anio}</div><b>${delAnio.length}</b><div class="mu">${plural(delAnio.length)}</div></div>` : '<img src="escudo.png" width="70" height="67" alt="">';
+  const porMes = [...Array(12)].map((_, i) => delAnio.filter(t => +t.fecha.slice(5, 7) === i + 1).length), tope = Math.max(...porMes, 1);
+  const anteriores = [...new Set(delAnio.map(t => t.fecha.slice(0, 7)))].filter(m => m !== mesHoy);
   return `${anios.length > 1 ? `<label class="campo"><span>Año</span><select name="anio">${anios.map(y => `<option ${y === anio ? 'selected' : ''}>${y}</option>`).join('')}</select></label>` : ''}
-    <div class="datos dos">${dato(nomMes(hoy.slice(0, 7)).replace(' de ', ' '), delMes.length)}${dato(`Año ${anio}`, delAnio.length)}</div>
-    ${delAnio.length ? `<div class="card"><b>Resumen de ${anio}</b><div class="mu">${resumen(delAnio)}</div><div class="mu">${porAgente(delAnio)}</div>${botones(anio)}</div>` : '<div class="card"><p class="mu">Todavía no hay turnos extra realizados.</p></div>'}
-    ${meses.map(m => { const l = delAnio.filter(t => t.fecha.startsWith(m));
-      return sec('mes' + m, nomMes(m), resumen(l), `<div class="linea mu">${porAgente(l)}</div>` + l.map(fila).join('') + botones(m)); }).join('')}`;
+    <div class="card heroe"><div class="fila"><div><div class="mu">${jefe ? '' : yo + ' · '}${nombreHoy.toUpperCase()}</div><b class="grande">${delMes.length}</b><div class="mu">${plural(delMes.length)} ${delMes.length === 1 ? 'realizado' : 'realizados'}</div></div>${lado}</div>${barra(delMes)}${tres(delMes)}</div>
+    ${sinHacer ? `<p class="mu">Adjudicados y aún sin realizar: ${sinHacer}.</p>` : ''}
+    <div class="card"><div class="fila"><b>${jefe ? 'Año' : 'Tu año'} ${anio}</b><b class="oro">${delAnio.length} ${plural(delAnio.length)}</b></div>
+      <div class="meses">${porMes.map((n, i) => `<div title="${n}"><span>${n || ''}</span><i class="${n ? 'hay' : ''}" style="height:${n ? Math.max(8, n / tope * 56) : 3}px"></i>${'EFMAMJJASOND'[i]}</div>`).join('')}</div>${delAnio.length ? botones(anio) : ''}</div>
+    <h3>${jefe ? 'Por agente · ' : ''}${mesSolo}</h3>
+    <div class="card">${delMes.length ? (jefe ? porAgentes(delMes, mesHoy) + '<p class="mu">Toca un agente para ver sus días.</p>' : delMes.map(ficha).join('')) + botones(mesHoy) : '<p class="mu">Todavía no hay turnos realizados este mes.</p>'}</div>
+    ${anteriores.length ? '<h3>Meses anteriores</h3>' : ''}
+    ${anteriores.map(m => { const l = delAnio.filter(t => t.fecha.startsWith(m));
+      return desplegable('mes' + m, 'card', `<b>${nomMes(m)}</b><span class="mu">${resumen(l)}</span>`, (jefe ? porAgentes(l, m) : l.map(ficha).join('')) + botones(m)); }).join('')}`;
 }
 
 function pintar() {
