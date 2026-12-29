@@ -11,7 +11,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '4.7';
+const VERSION = '4.8';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -613,6 +613,12 @@ function misExtras(a) {
   return [...fechas].sort().reverse().flatMap(fecha => [...casilla(a, fecha).x].reverse().map(l => ({ fecha, turno:'T' + l })));
 }
 const hechosDe = (a, prefijo) => misExtras(a).filter(t => t.fecha < iso(new Date()) && t.fecha.startsWith(prefijo));
+// Para el inspector: los de todos, con agente, motivo y la oferta de la que salió
+const hechosTodos = prefijo => AGENTES.flatMap(a => hechosDe(a, prefijo).map(t => {
+  const [id] = Object.entries(estado.ofertas || {}).find(([, o]) => o.agente === a && o.fecha === t.fecha && o.turno === t.turno) || [];
+  return { ...t, agente:a, id, motivo:id ? motivoDe(id) || '' : '' };
+})).sort((x, y) => y.fecha.localeCompare(x.fecha) || POS[x.turno] - POS[y.turno] || AGENTES.indexOf(x.agente) - AGENTES.indexOf(y.agente));
+const porAgente = l => AGENTES.map(a => [a, l.filter(t => t.agente === a).length]).filter(([, n]) => n).map(([a, n]) => `${a}: ${n}`).join(' · ');
 const esEspecial = t => !!ESPECIALES[t.fecha.slice(5)]?.includes(t.turno);
 function resumen(l) {
   const n = k => l.filter(t => t.turno === k).length, e = l.filter(esEspecial).length;
@@ -628,9 +634,9 @@ function misHechos() {
   const dato = (n, t) => `<div class="card dato"><b>${n}</b><span class="mu">${t}</span></div>`;
   const meses = [...new Set(delAnio.map(t => t.fecha.slice(0, 7)))];
   return `${anios.length > 1 ? `<label class="campo"><span>Año</span><select name="anio">${anios.map(y => `<option ${y === anio ? 'selected' : ''}>${y}</option>`).join('')}</select></label>` : ''}
-    <div class="datos dos">${dato(delAnio.length, `turnos hechos en ${anio}`)}${dato(delMes.length, `en ${nomMes(hoy.slice(0, 7)).split(' ')[0].toLowerCase()}`)}</div>
-    ${sinHacer ? `<p class="mu">Adjudicados y aún sin hacer: ${sinHacer}.</p>` : ''}
-    ${delAnio.length ? `<div class="card"><b>Resumen de ${anio}</b><div class="mu">${resumen(delAnio)}</div>${botones(anio)}</div>` : '<div class="card"><p class="mu">Todavía no tienes turnos extra hechos.</p></div>'}
+    <div class="datos dos">${dato(delAnio.length, `turnos realizados en ${anio}`)}${dato(delMes.length, `en ${nomMes(hoy.slice(0, 7)).split(' ')[0].toLowerCase()}`)}</div>
+    ${sinHacer ? `<p class="mu">Adjudicados y aún sin realizar: ${sinHacer}.</p>` : ''}
+    ${delAnio.length ? `<div class="card"><b>Resumen de ${anio}</b><div class="mu">${resumen(delAnio)}</div>${botones(anio)}</div>` : '<div class="card"><p class="mu">Todavía no tienes turnos extra realizados.</p></div>'}
     ${meses.map(m => { const l = delAnio.filter(t => t.fecha.startsWith(m));
       return sec('mes' + m, nomMes(m), resumen(l), l.map(t => `<div class="linea">${esc(dia(t.fecha))} · ${TURNOS[t.turno]}${esEspecial(t) ? ' <span class="ok">★</span>' : ''}</div>`).join('') + botones(m)); }).join('')}`;
 }
@@ -661,26 +667,37 @@ function crearPDF(lineas) {
   return Uint8Array.from(pdf, c => c.charCodeAt(0));
 }
 function informe(formato, periodo) {
-  const l = hechosDe(yo, periodo).reverse(), titulo = periodo.length === 4 ? `Año ${periodo}` : nomMes(periodo);
-  const filas = l.map(t => [t.fecha.split('-').reverse().join('/'), mayus(new Date(t.fecha + 'T12:00').toLocaleDateString('es-ES', { weekday:'long' })), TURNOS[t.turno], esEspecial(t) ? 'Especial consideración' : '']);
-  const nombre = `Extras ${yo} ${periodo}`;
+  const jefe = gestor(), l = (jefe ? hechosTodos(periodo) : hechosDe(yo, periodo)).reverse();
+  const titulo = periodo.length === 4 ? `Año ${periodo}` : nomMes(periodo), quien = jefe ? 'Todos los agentes' : `Agente ${yo}`;
+  const filas = l.map(t => [...(jefe ? [t.agente] : []), t.fecha.split('-').reverse().join('/'), mayus(new Date(t.fecha + 'T12:00').toLocaleDateString('es-ES', { weekday:'long' })), TURNOS[t.turno], esEspecial(t) ? 'Especial consideración' : '', ...(jefe ? [t.motivo] : [])]);
+  const nombre = `Extras ${jefe ? 'todos' : yo} ${periodo}`;
   if (formato === 'excel') {
-    const csv = [['Agente', yo], ['Periodo', titulo], [], ['Fecha', 'Día', 'Turno', 'Observaciones'], ...filas, [], ['Total', l.length]].map(f => f.join(';')).join('\r\n');
+    // Comillas para que un ; en el motivo no parta la columna, y sin fórmulas al abrirlo
+    const celda = v => `"${String(v).replace(/^[=+@-]/, "'$&").replace(/"/g, '""')}"`;
+    const cab = [...(jefe ? ['Agente'] : []), 'Fecha', 'Día', 'Turno', 'Observaciones', ...(jefe ? ['Motivo'] : [])];
+    const csv = [[jefe ? 'Agentes' : 'Agente', jefe ? 'Todos' : yo], ['Periodo', titulo], [], cab, ...filas, [], ['Total', l.length]].map(f => f.map(celda).join(';')).join('\r\n');
     return entregar(nombre + '.csv', '\ufeff' + csv, 'text/csv');
   }
-  entregar(nombre + '.pdf', crearPDF(['Policía Local de San Miguel de Salinas', 'Turnos extraordinarios realizados', `Agente ${yo} · ${titulo}`, '',
-    ...filas.map(f => f.filter(Boolean).join('  ·  ')), '', resumen(l), '', `Generado el ${new Date().toLocaleDateString('es-ES')}. Resumen personal, sin valor de certificado.`]), 'application/pdf');
+  const lineas = filas.flatMap((f, i) => [f.slice(0, jefe ? 5 : 4).filter(Boolean).join('  ·  '), ...(jefe && l[i].motivo ? [`      Motivo: ${l[i].motivo}`] : [])]);
+  entregar(nombre + '.pdf', crearPDF(['Policía Local de San Miguel de Salinas', 'Turnos extraordinarios realizados', `${quien} · ${titulo}`, '',
+    ...lineas, '', resumen(l), ...(jefe ? porAgente(l).match(/.{1,85}(?: · |$)/g) || [] : []), '', `Generado el ${new Date().toLocaleDateString('es-ES')}. Resumen ${jefe ? 'interno' : 'personal'}, sin valor de certificado.`]), 'application/pdf');
 }
 function turnosHechos() {
   if (!gestor()) return misHechos();
-  const hechos = lista().filter(([, o]) => o.agente && pasado(o)).reverse();
-  let mes = '';
-  return hechos.map(([id, o]) => {
-    const m = new Date(o.fecha + 'T12:00').toLocaleDateString('es-ES', { month:'long', year:'numeric' });
-    const titulo = m !== mes ? `<h3>${m[0].toUpperCase() + m.slice(1)}</h3>` : '';
-    mes = m;
-    return titulo + `<div class="card fila"><div><b>${esc(o.agente)}</b>${o.agente === yo ? ' (tú)' : ''} · ${TURNOS[o.turno]}<div class="mu">${esc(dia(o.fecha))}</div>${porque(id)}</div>${gestor() ? `<button data-a="quitarhecho" data-id="${esc(id)}" aria-label="Quitar del registro">✕</button>` : ''}</div>`;
-  }).join('') || '<div class="card"><p class="mu">Todavía no hay turnos extra hechos.</p></div>';
+  const hoy = iso(new Date()), actual = hoy.slice(0, 4), todo = hechosTodos('');
+  const anios = [...new Set([actual, ...todo.map(t => t.fecha.slice(0, 4))])].sort().reverse();
+  const anio = anios.includes(anioSel) ? anioSel : actual;
+  const delAnio = todo.filter(t => t.fecha.startsWith(anio)), delMes = todo.filter(t => t.fecha.startsWith(hoy.slice(0, 7)));
+  const sec = (id, t, sub, html) => `<details class="card" data-sec="${id}" ${abiertas.has(id) ? 'open' : ''}><summary><b>${t}</b><span class="mu">${sub}</span></summary>${html}</details>`;
+  const botones = p => `<div class="botones"><button data-a="pdf" data-p="${p}">PDF</button><button data-a="excel" data-p="${p}">Excel</button></div>`;
+  const dato = (t, n) => `<div class="card dato"><span class="mu">${t}</span><b>${n}</b><span class="mu">${n === 1 ? 'turno realizado' : 'turnos realizados'}</span></div>`;
+  const fila = t => `<div class="fila linea"><div><b>${t.agente}</b> · ${TURNOS[t.turno]}${esEspecial(t) ? ' <span class="ok">★</span>' : ''}<div class="mu">${esc(dia(t.fecha))}</div>${t.motivo ? `<div class="mu">Motivo: ${esc(t.motivo)}</div>` : t.id ? '' : '<div class="mu">Apuntado en el cuadrante</div>'}</div>${t.id ? `<button data-a="quitarhecho" data-id="${esc(t.id)}" aria-label="Quitar del registro">✕</button>` : ''}</div>`;
+  const meses = [...new Set(delAnio.map(t => t.fecha.slice(0, 7)))];
+  return `${anios.length > 1 ? `<label class="campo"><span>Año</span><select name="anio">${anios.map(y => `<option ${y === anio ? 'selected' : ''}>${y}</option>`).join('')}</select></label>` : ''}
+    <div class="datos dos">${dato(nomMes(hoy.slice(0, 7)).replace(' de ', ' '), delMes.length)}${dato(`Año ${anio}`, delAnio.length)}</div>
+    ${delAnio.length ? `<div class="card"><b>Resumen de ${anio}</b><div class="mu">${resumen(delAnio)}</div><div class="mu">${porAgente(delAnio)}</div>${botones(anio)}</div>` : '<div class="card"><p class="mu">Todavía no hay turnos extra realizados.</p></div>'}
+    ${meses.map(m => { const l = delAnio.filter(t => t.fecha.startsWith(m));
+      return sec('mes' + m, nomMes(m), resumen(l), `<div class="linea mu">${porAgente(l)}</div>` + l.map(fila).join('') + botones(m)); }).join('')}`;
 }
 
 function pintar() {
