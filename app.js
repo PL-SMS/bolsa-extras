@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '6.3';
+const VERSION = '6.4';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -1212,7 +1212,8 @@ $('#vista').onsubmit = e => {
     if (!texto || !(importe > 0)) return alert('Escribe el concepto y un precio mayor que cero.');
     if (f.concepto === 'jef' && f.quien[0] !== 'A') return alert('La jefatura de servicio solo la cobran los agentes.');
     document.activeElement.blur();
-    ponerDato(`conceptos/${clave(f.quien)}/c${Date.now()}`, { fecha:f.fecha, texto, importe });
+    confirmar('¿Añadir este concepto?', `${f.quien} · ${texto} · ${f.fecha.split('-').reverse().join('/')} · ${num2(importe)} €`,
+      () => ponerDato(`conceptos/${clave(f.quien)}/c${Date.now()}`, { fecha:f.fecha, texto, importe }));
   }
   if (form.id === 'doc') {
     const nombre = f.nombre.trim(), url = f.url.trim();
