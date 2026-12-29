@@ -11,7 +11,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '4.9';
+const VERSION = '5.0';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -614,10 +614,11 @@ function misExtras(a) {
 }
 const hechosDe = (a, prefijo) => misExtras(a).filter(t => t.fecha < iso(new Date()) && t.fecha.startsWith(prefijo));
 // Para el inspector: los de todos, con agente, motivo y la oferta de la que salió
-const hechosTodos = prefijo => AGENTES.flatMap(a => hechosDe(a, prefijo).map(t => {
+const TODOS = () => [...MANDOS, ...AGENTES];
+const hechosTodos = prefijo => TODOS().flatMap(a => hechosDe(a, prefijo).map(t => {
   const [id] = Object.entries(estado.ofertas || {}).find(([, o]) => o.agente === a && o.fecha === t.fecha && o.turno === t.turno) || [];
   return { ...t, agente:a, id, motivo:id ? motivoDe(id) || '' : '' };
-})).sort((x, y) => y.fecha.localeCompare(x.fecha) || POS[x.turno] - POS[y.turno] || AGENTES.indexOf(x.agente) - AGENTES.indexOf(y.agente));
+})).sort((x, y) => y.fecha.localeCompare(x.fecha) || POS[x.turno] - POS[y.turno] || TODOS().indexOf(x.agente) - TODOS().indexOf(y.agente));
 const esEspecial = t => !!ESPECIALES[t.fecha.slice(5)]?.includes(t.turno);
 function resumen(l) {
   const n = k => l.filter(t => t.turno === k).length, e = l.filter(esEspecial).length;
@@ -688,20 +689,38 @@ function documento() {
   };
   return d;
 }
+// Lo mismo para el PDF y el Excel: tabla por funcionario (inspector) o por mes (agente)
+const nombreGrupo = n => !gestor() ? n : (MANDOS.includes(n) ? 'Mando ' : 'Agente ') + n;
+function datosInforme(l) {
+  const jefe = gestor(), esp = l.filter(esEspecial).length;
+  const cifras = x => [cuantos(x, 'TM'), cuantos(x, 'TT'), cuantos(x, 'TN'), ...(esp ? [x.filter(esEspecial).length] : []), x.length];
+  const grupos = jefe ? TODOS().map(a => [a, l.filter(t => t.agente === a)])
+    : [...new Set(l.map(t => t.fecha.slice(0, 7)))].map(m => [nomMes(m), l.filter(t => t.fecha.startsWith(m))]);
+  const cols = [jefe ? 'Funcionario' : 'Mes', 'Mañana', 'Tarde', 'Noche', ...(esp ? ['Especiales'] : []), 'Total'];
+  const tabla = [];
+  if (jefe) [['mandos', MANDOS], ['agentes', AGENTES]].forEach(([nombre, lista]) => {
+    grupos.filter(([n]) => lista.includes(n)).forEach(([n, x]) => tabla.push({ celdas:[n, ...cifras(x)] }));
+    tabla.push({ celdas:[`Total ${nombre}`, ...cifras(l.filter(t => lista.includes(t.agente)))], suma:true });
+  });
+  else grupos.forEach(([n, x]) => tabla.push({ celdas:[n, ...cifras(x)] }));
+  tabla.push({ celdas:['TOTAL', ...cifras(l)], suma:true });
+  const kpis = [[l.length, 'TURNOS REALIZADOS'], [cuantos(l, 'TM'), 'DE MAÑANA'], [cuantos(l, 'TT'), 'DE TARDE'], [cuantos(l, 'TN'), 'DE NOCHE']];
+  return { jefe, esp, cols, tabla, kpis, detalle:grupos.filter(([, x]) => x.length),
+    titulo:'SERVICIOS EXTRAORDINARIOS REALIZADOS', tituloTabla:jefe ? 'RESUMEN POR FUNCIONARIO' : 'RESUMEN POR MES',
+    tituloDetalle:jefe ? 'DETALLE POR FUNCIONARIO' : 'DETALLE POR MES',
+    nota:`Resumen ${jefe ? 'interno' : 'personal'}, sin valor de certificado · Generado el ${new Date().toLocaleDateString('es-ES')}`,
+    aviso:esp ? '* Servicio de especial consideración (art. 4.3 del Reglamento de servicios extraordinarios).' : '' };
+}
 function informePDF(l, periodo, titulo) {
-  const jefe = gestor(), doc = documento(), sub = `${titulo} · ${jefe ? 'Todos los agentes' : 'Agente ' + yo}`;
-  const esp = l.filter(esEspecial).length;
+  const d = datosInforme(l), { jefe, esp, cols } = d, doc = documento(), sub = `${titulo} · ${jefe ? 'Todos los funcionarios' : 'Agente ' + yo}`;
   doc.hoja('SERVICIOS EXTRAORDINARIOS REALIZADOS', sub);
-  [[l.length, 'TURNOS REALIZADOS'], [cuantos(l, 'TM'), 'DE MAÑANA'], [cuantos(l, 'TT'), 'DE TARDE'], [cuantos(l, 'TN'), 'DE NOCHE']].forEach(([n, t], i) => {
+  d.kpis.forEach(([n, t], i) => {
     const x = 42 + i * 130;
     doc.caja(x, doc.y, 121, 3, ORO); doc.caja(x, doc.y + 3, 121, 40, CLARO);
     doc.texto(String(n), x + 9, doc.y + 25, 17, { negrita:true }); doc.texto(t, x + 9, doc.y + 37, 7.5, { color:GRIS });
   });
   doc.y += 64;
-  // Tabla resumen: por agente para el inspector, por mes para el agente
-  const grupos = jefe ? AGENTES.map(a => [a, l.filter(t => t.agente === a)]).filter(([, x]) => x.length)
-    : [...new Set(l.map(t => t.fecha.slice(0, 7)))].map(m => [nomMes(m), l.filter(t => t.fecha.startsWith(m))]);
-  const cols = [jefe ? 'Agente' : 'Mes', 'Mañana', 'Tarde', 'Noche', ...(esp ? ['Especiales'] : []), 'Total'], w1 = 100, wr = (511 - w1) / (cols.length - 1);
+  const w1 = 100, wr = (511 - w1) / (cols.length - 1);
   const linea = (celdas, fondo, negrita, color) => {
     if (doc.y > 770) doc.hoja('RESUMEN', sub);
     if (fondo) doc.caja(42, doc.y, 511, 19, fondo);
@@ -709,22 +728,20 @@ function informePDF(l, periodo, titulo) {
     doc.y += 19;
     doc.caja(42, doc.y, 511, .6, RAYA);
   };
-  const cifras = x => [cuantos(x, 'TM'), cuantos(x, 'TT'), cuantos(x, 'TN'), ...(esp ? [x.filter(esEspecial).length] : []), x.length];
-  doc.texto(jefe ? 'RESUMEN POR AGENTE' : 'RESUMEN POR MES', 42, doc.y, 10, { negrita:true }); doc.y += 8;
+  doc.texto(d.tituloTabla, 42, doc.y, 10, { negrita:true }); doc.y += 8;
   linea(cols, AZUL, true, '1 1 1');
-  grupos.forEach(([n, x], i) => linea([n, ...cifras(x)], i % 2 ? '' : CLARO));
-  linea(['TOTAL', ...cifras(l)], CREMA, true);
+  d.tabla.forEach((f, i) => linea(f.celdas, f.suma ? CREMA : i % 2 ? '' : CLARO, f.suma));
   // Detalle en dos columnas
   let col = 0, y = 0;
-  const nueva = () => { doc.hoja(jefe ? 'DETALLE POR AGENTE' : 'DETALLE POR MES', sub); col = 0; y = doc.y; };
+  const nueva = () => { doc.hoja(d.tituloDetalle, sub); col = 0; y = doc.y; };
   const sitio = alto => { if (y + alto <= 785) return false; if (col) nueva(); else { col = 1; y = doc.y; } return true; };
   const corta = (t, max, s) => { while (ancho(t, s) > max) t = t.slice(0, -2) + '…'; return t.replace('…', '...'); };
   if (l.length) nueva();
-  grupos.forEach(([nombre, x]) => {
+  d.detalle.forEach(([nombre, x]) => {
     const cabeza = sigue => {
       const x0 = 42 + col * 263;
       doc.caja(x0, y, 248, 18, CREMA); doc.caja(x0, y, 3, 18, AZUL);
-      doc.texto(`${jefe ? 'Agente ' : ''}${nombre}${sigue ? ' (sigue)' : ''}`, x0 + 9, y + 12.5, 9.5, { negrita:true });
+      doc.texto(nombreGrupo(nombre) + (sigue ? ' (sigue)' : ''), x0 + 9, y + 12.5, 9.5, { negrita:true });
       doc.texto(`${x.length} ${plural(x.length)}`, x0 + 241, y + 12.5, 9.5, { negrita:true, alin:'der' });
       y += 18;
     };
@@ -743,21 +760,124 @@ function informePDF(l, periodo, titulo) {
     });
     y += 11;
   });
-  if (esp) doc.texto('* Servicio de especial consideración (art. 4.3 del Reglamento de servicios extraordinarios).', 42, 794, 7.5, { color:GRIS });
-  return doc.bytes(`Resumen ${jefe ? 'interno' : 'personal'}, sin valor de certificado · Generado el ${new Date().toLocaleDateString('es-ES')}`);
+  if (esp) doc.texto(d.aviso, 42, 794, 7.5, { color:GRIS });
+  return doc.bytes(d.nota);
+}
+// Excel (.xlsx) con el mismo diseño que el PDF, también sin librerías
+const CRC = [...Array(256)].map((_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+function comprimido(archivos) { // zip sin compresión
+  const utf = t => new TextEncoder().encode(t), n2 = v => [v & 255, v >> 8 & 255], n4 = v => [...n2(v & 65535), ...n2(v >>> 16)];
+  const partes = [], indice = []; let pos = 0;
+  archivos.forEach(([nombre, cont]) => {
+    const n = utf(nombre), dat = typeof cont === 'string' ? utf(cont) : cont;
+    let c = 0xffffffff; for (const b of dat) c = CRC[(c ^ b) & 255] ^ (c >>> 8); c = (c ^ 0xffffffff) >>> 0;
+    const comun = [...n2(20), ...n2(0x800), ...n2(0), ...n4(0x00210000), ...n4(c), ...n4(dat.length), ...n4(dat.length), ...n2(n.length), ...n2(0)];
+    partes.push(new Uint8Array([...n4(0x04034b50), ...comun]), n, dat);
+    indice.push(new Uint8Array([...n4(0x02014b50), ...n2(20), ...comun, ...n2(0), ...n2(0), ...n2(0), ...n4(0), ...n4(pos)]), n);
+    pos += 30 + n.length + dat.length;
+  });
+  const largo = indice.reduce((s, x) => s + x.length, 0);
+  const fin = new Uint8Array([...n4(0x06054b50), ...n4(0), ...n2(archivos.length), ...n2(archivos.length), ...n4(largo), ...n4(pos), ...n2(0)]);
+  const todo = [...partes, ...indice, fin], out = new Uint8Array(todo.reduce((s, x) => s + x.length, 0));
+  todo.reduce((p, x) => (out.set(x, p), p + x.length), 0);
+  return out;
+}
+const xml = t => String(t).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const CAB = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+const NS = 'http://schemas.openxmlformats.org/', REL = NS + 'officeDocument/2006/relationships';
+// Estilos de celda: [letra, relleno, borde, alineación]
+const ESTILOS = { normal:[0,0,0,''], membrete:[2,0,0,''], gris:[3,0,0,''], raya:[0,0,2,''], titulo:[2,0,0,''], seccion:[1,0,0,''],
+  cifra:[5,4,3,'center'], rotulo:[3,4,0,'center'], th:[4,2,0,'center'], td:[0,0,1,'center'], tdb:[1,0,1,'center'], tdc:[0,4,1,'center'], tdcb:[1,4,1,'center'],
+  suma:[1,3,1,'center'], grupo:[1,3,0,'left'], grupod:[1,3,0,'right'], fila:[0,0,1,'left'], filac:[0,4,1,'left'], motivo:[3,0,1,'left'] };
+function estilos() {
+  const letra = (s, color, b) => `<font>${b ? '<b/>' : ''}<sz val="${s}"/><color rgb="FF${color}"/><name val="Arial"/><family val="2"/></font>`;
+  const fondo = c => `<fill><patternFill patternType="solid"><fgColor rgb="FF${c}"/><bgColor indexed="64"/></patternFill></fill>`;
+  const lado = (l, est, c) => `<${l} style="${est}"><color rgb="FF${c}"/></${l}>`;
+  return `${CAB}<styleSheet xmlns="${NS}spreadsheetml/2006/main"><fonts count="6">${letra(10, '14213D')}${letra(10, '14213D', true)}${letra(13, '14213D', true)}${letra(9, '595959')}${letra(10, 'FFFFFF', true)}${letra(18, '14213D', true)}</fonts>`
+    + `<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fondo('14213D')}${fondo('F0E3BD')}${fondo('F4F6FA')}</fills>`
+    + `<borders count="4"><border/><border>${lado('bottom', 'thin', 'DDE2EC')}</border><border>${lado('bottom', 'medium', '14213D')}</border><border>${lado('top', 'thick', 'C9A227')}</border></borders>`
+    + `<cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="${Object.keys(ESTILOS).length}">${Object.values(ESTILOS).map(([f, r, b, a]) => `<xf numFmtId="0" fontId="${f}" fillId="${r}" borderId="${b}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"${a ? ` horizontal="${a}"` : ''}/></xf>`).join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+}
+// Una hoja: se rellena por filas y columnas (empiezan en 1) y lleva el membrete con el escudo
+function hojaXL(anchos, titulo, periodo) {
+  const filas = [], uniones = [], letraCol = c => 'ABCDEFGH'[c - 1];
+  const h = {
+    pon(f, c, v, estilo = 'normal', hasta = c) {
+      for (let i = c; i <= hasta; i++) (filas[f] ||= [])[i] = { v:i === c ? v : '', estilo };
+      if (hasta > c) uniones.push(`${letraCol(c)}${f}:${letraCol(hasta)}${f}`);
+    },
+    xml(nota, conLogo) {
+      const celda = (x, f, c) => {
+        const ref = `r="${letraCol(c)}${f}" s="${Object.keys(ESTILOS).indexOf(x.estilo)}"`;
+        return typeof x.v === 'number' ? `<c ${ref}><v>${x.v}</v></c>` : x.v === '' ? `<c ${ref}/>` : `<c ${ref} t="inlineStr"><is><t xml:space="preserve">${xml(x.v)}</t></is></c>`;
+      };
+      const datos = filas.map((fila, f) => fila ? `<row r="${f}" ht="${f === h.alta ? 30 : 16}" customHeight="1">${fila.map((x, c) => x ? celda(x, f, c) : '').join('')}</row>` : '').join('');
+      return `${CAB}<worksheet xmlns="${NS}spreadsheetml/2006/main" xmlns:r="${REL}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews><sheetFormatPr defaultRowHeight="16"/>`
+        + `<cols>${anchos.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${datos}</sheetData>`
+        + (uniones.length ? `<mergeCells count="${uniones.length}">${uniones.map(u => `<mergeCell ref="${u}"/>`).join('')}</mergeCells>` : '')
+        + `<printOptions horizontalCentered="1"/><pageMargins left="0.5" right="0.5" top="0.5" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>`
+        + `<headerFooter><oddFooter>&amp;L&amp;8${xml(nota)}&amp;R&amp;8Página &amp;P de &amp;N</oddFooter></headerFooter>${conLogo ? '<drawing r:id="rId1"/>' : ''}</worksheet>`;
+    }
+  };
+  const n = anchos.length;
+  h.pon(1, 2, 'POLICÍA LOCAL DE SAN MIGUEL DE SALINAS', 'membrete');
+  h.pon(2, 2, 'Ayuntamiento de San Miguel de Salinas (Alicante)', 'gris');
+  h.pon(3, 2, 'Bolsa de servicios extraordinarios', 'gris');
+  for (let c = 1; c <= n; c++) h.pon(4, c, '', 'raya');
+  h.pon(6, 1, titulo, 'titulo');
+  h.pon(7, 1, periodo, 'gris');
+  return h;
+}
+function informeXLSX(l, titulo) {
+  const d = datosInforme(l), sub = `${titulo} · ${d.jefe ? 'Todos los funcionarios' : 'Agente ' + yo}`, img = escudoJPG();
+  const n = d.cols.length, res = hojaXL([24, ...Array(n - 1).fill(n > 5 ? 13 : 16)], d.titulo, sub);
+  d.kpis.forEach(([num, t], i) => { res.pon(9, i + 1, num, 'cifra'); res.pon(10, i + 1, t, 'rotulo'); });
+  res.alta = 9;
+  res.pon(12, 1, d.tituloTabla, 'seccion');
+  d.cols.forEach((c, i) => res.pon(13, i + 1, c, 'th'));
+  d.tabla.forEach((f, j) => f.celdas.forEach((v, i) => {
+    const fuerte = i === 0 || i === n - 1;
+    res.pon(14 + j, i + 1, v, f.suma ? 'suma' : j % 2 ? (fuerte ? 'tdb' : 'td') : (fuerte ? 'tdcb' : 'tdc'));
+  }));
+  const det = hojaXL([14, 14, 14, 3, 14, 14, 14], d.tituloDetalle, sub);
+  const total = d.detalle.reduce((s, [, x]) => s + x.length + x.filter(t => t.motivo).length + 2, 0);
+  let col = 1, f = 9, fin = 9;
+  d.detalle.forEach(([nombre, x]) => {
+    if (col === 1 && f - 9 >= total / 2) { col = 5; f = 9; }
+    det.pon(f, col, nombreGrupo(nombre), 'grupo', col + 1); det.pon(f, col + 2, `${x.length} ${plural(x.length)}`, 'grupod'); f++;
+    x.forEach((t, i) => {
+      const estilo = i % 2 ? 'filac' : 'fila', dt = new Date(t.fecha + 'T12:00');
+      [t.fecha.split('-').reverse().join('/'), mayus(dt.toLocaleDateString('es-ES', { weekday:'long' })), TURNOS[t.turno] + (esEspecial(t) ? ' *' : '')].forEach((v, k) => det.pon(f, col + k, v, estilo));
+      f++;
+      if (t.motivo) det.pon(f++, col, 'Motivo: ' + t.motivo, 'motivo', col + 2);
+    });
+    f++; fin = Math.max(fin, f);
+  });
+  if (d.aviso) det.pon(fin, 1, d.aviso, 'gris');
+  const hojas = [['Resumen', res], ...(d.detalle.length ? [['Detalle', det]] : [])];
+  const tipo = 'application/vnd.openxmlformats-officedocument.';
+  const rels = lista => `${CAB}<Relationships xmlns="${NS}package/2006/relationships">${lista.map(([t, destino], i) => `<Relationship Id="rId${i + 1}" Type="${REL}/${t}" Target="${destino}"/>`).join('')}</Relationships>`;
+  const alto = img ? Math.round(58 * img.h / img.w) : 0;
+  const dibujo = `${CAB}<xdr:wsDr xmlns:xdr="${NS}drawingml/2006/spreadsheetDrawing" xmlns:a="${NS}drawingml/2006/main" xmlns:r="${REL}"><xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>${12 * 9525}</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="${58 * 9525}" cy="${alto * 9525}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="1" name="Escudo"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>`;
+  const archivos = [
+    ['[Content_Types].xml', `${CAB}<Types xmlns="${NS}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpeg" ContentType="image/jpeg"/><Override PartName="/xl/workbook.xml" ContentType="${tipo}spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${tipo}spreadsheetml.styles+xml"/>${hojas.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="${tipo}spreadsheetml.worksheet+xml"/>${img ? `<Override PartName="/xl/drawings/drawing${i + 1}.xml" ContentType="${tipo}drawing+xml"/>` : ''}`).join('')}</Types>`],
+    ['_rels/.rels', rels([['officeDocument', 'xl/workbook.xml']])],
+    ['xl/workbook.xml', `${CAB}<workbook xmlns="${NS}spreadsheetml/2006/main" xmlns:r="${REL}"><sheets>${hojas.map(([nombre], i) => `<sheet name="${nombre}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', rels([...hojas.map((_, i) => ['worksheet', `worksheets/sheet${i + 1}.xml`]), ['styles', 'styles.xml']])],
+    ['xl/styles.xml', estilos()]
+  ];
+  hojas.forEach(([, h], i) => {
+    archivos.push([`xl/worksheets/sheet${i + 1}.xml`, h.xml(d.nota, !!img)]);
+    if (img) archivos.push([`xl/worksheets/_rels/sheet${i + 1}.xml.rels`, rels([['drawing', `../drawings/drawing${i + 1}.xml`]])],
+      [`xl/drawings/drawing${i + 1}.xml`, dibujo], [`xl/drawings/_rels/drawing${i + 1}.xml.rels`, rels([['image', '../media/escudo.jpeg']])]);
+  });
+  if (img) archivos.push(['xl/media/escudo.jpeg', Uint8Array.from(img.datos, c => c.charCodeAt(0))]);
+  return comprimido(archivos);
 }
 function informe(formato, periodo) {
-  const jefe = gestor(), l = (jefe ? hechosTodos(periodo) : hechosDe(yo, periodo)).reverse();
-  const titulo = periodo.length === 4 ? `Año ${periodo}` : nomMes(periodo), quien = jefe ? 'Todos los agentes' : `Agente ${yo}`;
-  const filas = l.map(t => [...(jefe ? [t.agente] : []), t.fecha.split('-').reverse().join('/'), mayus(new Date(t.fecha + 'T12:00').toLocaleDateString('es-ES', { weekday:'long' })), TURNOS[t.turno], esEspecial(t) ? 'Especial consideración' : '', ...(jefe ? [t.motivo] : [])]);
-  const nombre = `Extras ${jefe ? 'todos' : yo} ${periodo}`;
-  if (formato === 'excel') {
-    // Comillas para que un ; en el motivo no parta la columna, y sin fórmulas al abrirlo
-    const celda = v => `"${String(v).replace(/^[=+@-]/, "'$&").replace(/"/g, '""')}"`;
-    const cab = [...(jefe ? ['Agente'] : []), 'Fecha', 'Día', 'Turno', 'Observaciones', ...(jefe ? ['Motivo'] : [])];
-    const csv = [[jefe ? 'Agentes' : 'Agente', jefe ? 'Todos' : yo], ['Periodo', titulo], [], cab, ...filas, [], ['Total', l.length]].map(f => f.map(celda).join(';')).join('\r\n');
-    return entregar(nombre + '.csv', '\ufeff' + csv, 'text/csv');
-  }
+  const l = (gestor() ? hechosTodos(periodo) : hechosDe(yo, periodo)).reverse();
+  const titulo = periodo.length === 4 ? `Año ${periodo}` : nomMes(periodo), nombre = `Extras ${gestor() ? 'todos' : yo} ${periodo}`;
+  if (formato === 'excel') return entregar(nombre + '.xlsx', informeXLSX(l, titulo), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   entregar(nombre + '.pdf', informePDF(l, periodo, titulo), 'application/pdf');
 }
 const HORAS = { TM:'05:50 a 14:10', TT:'13:50 a 22:10', TN:'21:50 a 06:10' }; // Acuerdo, art. 4.1
@@ -774,10 +894,14 @@ function ficha(t) {
   return `<div class="dia"><div class="cal"><b>${d.getDate()}</b><small>${mes}</small></div><div class="crece"><b>${mayus(d.toLocaleDateString('es-ES', { weekday:'long' }))}</b><div class="mu">${pie}</div>${nota ? `<div class="mu">${esc(nota)}</div>` : ''}</div><span class="chip ${t.turno}">${TURNOS[t.turno]}</span>${gestor() && t.id ? `<button data-a="quitarhecho" data-id="${esc(t.id)}" aria-label="Quitar del registro">✕</button>` : ''}</div>`;
 }
 function porAgentes(l, mes) {
-  const max = Math.max(...AGENTES.map(a => l.filter(t => t.agente === a).length), 1);
-  return AGENTES.map(a => {
-    const x = l.filter(t => t.agente === a);
-    return x.length ? desplegable(`${mes}-${a}`, 'ag', `<b>${a}</b><span class="carril"><span style="width:${x.length / max * 100}%">${barra(x)}</span></span><b>${x.length}</b>`, x.map(ficha).join('')) : '';
+  const max = Math.max(...TODOS().map(a => l.filter(t => t.agente === a).length), 1);
+  return [['Mandos', MANDOS], ['Agentes', AGENTES]].map(([grupo, lista]) => {
+    const n = l.filter(t => lista.includes(t.agente)).length;
+    return `<div class="grupo">${grupo} · ${n} ${plural(n)}</div>` + lista.map(a => {
+      const x = l.filter(t => t.agente === a);
+      const cabeza = `<b>${a}</b><span class="carril">${x.length ? `<span style="width:${x.length / max * 100}%">${barra(x)}</span>` : ''}</span><b>${x.length}</b>`;
+      return x.length ? desplegable(`${mes}-${a}`, 'ag', cabeza, x.map(ficha).join('')) : `<div class="ag cero">${cabeza}</div>`;
+    }).join('');
   }).join('');
 }
 function vistaHechos() {
@@ -796,8 +920,8 @@ function vistaHechos() {
     ${sinHacer ? `<p class="mu">Adjudicados y aún sin realizar: ${sinHacer}.</p>` : ''}
     <div class="card"><div class="fila"><b>${jefe ? 'Año' : 'Tu año'} ${anio}</b><b class="oro">${delAnio.length} ${plural(delAnio.length)}</b></div>
       <div class="meses">${porMes.map((n, i) => `<div title="${n}"><span>${n || ''}</span><i class="${n ? 'hay' : ''}" style="height:${n ? Math.max(8, n / tope * 56) : 3}px"></i>${'EFMAMJJASOND'[i]}</div>`).join('')}</div>${delAnio.length ? botones(anio) : ''}</div>
-    <h3>${jefe ? 'Por agente · ' : ''}${mesSolo}</h3>
-    <div class="card">${delMes.length ? (jefe ? porAgentes(delMes, mesHoy) + '<p class="mu">Toca un agente para ver sus días.</p>' : delMes.map(ficha).join('')) + botones(mesHoy) : '<p class="mu">Todavía no hay turnos realizados este mes.</p>'}</div>
+    <h3>${jefe ? 'Por funcionario · ' : ''}${mesSolo}</h3>
+    <div class="card">${jefe || delMes.length ? (jefe ? porAgentes(delMes, mesHoy) + '<p class="mu">Toca un funcionario para ver sus días.</p>' : delMes.map(ficha).join('')) + botones(mesHoy) : '<p class="mu">Todavía no hay turnos realizados este mes.</p>'}</div>
     ${anteriores.length ? '<h3>Meses anteriores</h3>' : ''}
     ${anteriores.map(m => { const l = delAnio.filter(t => t.fecha.startsWith(m));
       return desplegable('mes' + m, 'card', `<b>${nomMes(m)}</b><span class="mu">${resumen(l)}</span>`, (jefe ? porAgentes(l, m) : l.map(ficha).join('')) + botones(m)); }).join('')}`;
