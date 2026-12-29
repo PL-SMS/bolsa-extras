@@ -11,7 +11,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '4.1';
+const VERSION = '4.2';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -82,14 +82,22 @@ const dia = f => new Date(f + 'T12:00').toLocaleDateString('es-ES', { weekday:'l
 
 // ---------- Por qué un agente no puede coger un turno ('' si puede) ----------
 const MOTIVOS = { ND:'no estás disponible', V:'estás de vacaciones', AP:'tienes un asunto propio', BJ:'estás de baja', CP:'estás de compensación', HF:'tienes formación', EX:'tienes un examen', HOS:'estás en hospital', OF:'tienes servicio oficial' };
-function motivo(e, a, o) {
+// Descanso: la noche de un día acaba a la mañana siguiente. Solo el inspector puede saltarlo, con autorización del jefe
+function descanso(e, a, o) {
+  const vecino = dias => { const d = new Date(o.fecha + 'T12:00'); d.setDate(d.getDate() + dias); return casilla(a, iso(d), e); };
+  const trabaja = (k, letras) => [k.c, k.c2, ...k.x].some(c => letras.includes(c));
+  if (o.turno === 'TN' && trabaja(vecino(1), ['M','MT','OF'])) return 'trabajas de mañana al día siguiente y no habría descanso';
+  if (o.turno === 'TM' && trabaja(vecino(-1), ['N'])) return 'trabajas la noche anterior y no habría descanso';
+  return '';
+}
+function motivo(e, a, o, autorizado) {
   const k = casilla(a, o.fecha, e), turno = TURNOS[o.turno].toLowerCase();
   if (MOTIVOS[k.c]) return MOTIVOS[k.c];
   const ordinarios = k.c === 'MT' ? ['M','T'] : [k.c, k.c2].filter(l => ['M','T','N'].includes(l));
   if (ordinarios.includes(o.turno[1])) return `ya trabajas de ${turno} ese día`;
   if (k.x.includes(o.turno[1])) return `ya tienes un extra de ${turno} ese día`;
   if ((k.c === 'MT' ? 1 : ordinarios.length) + k.x.length >= 2) return 'ya doblas turno ese día';
-  return '';
+  return autorizado ? '' : descanso(e, a, o);
 }
 
 // ---------- Sincronización ----------
@@ -243,12 +251,13 @@ function liberar(id) {
     anota(e, `Turno liberado: vuelve a elegir ${quien}`);
   }));
 }
-const adjudicar = (id, quien) => guardar(e => {
+const adjudicar = (id, quien, autorizado) => guardar(e => {
   const o = e.ofertas?.[id];
-  if (!o || o.agente || motivo(e, quien, o)) return false;
+  if (!o || o.agente || motivo(e, quien, o, autorizado)) return false;
+  const sinDescanso = descanso(e, quien, o);
   o.agente = quien; e.pasadas = 0;
   if (ordenar(e.puntos, e.detalle)[e.turno] === quien) avanzar(e);
-  anota(e, `Inspector adjudica a ${quien} ${TURNOS[o.turno].toLowerCase()} del ${dia(o.fecha)}`);
+  anota(e, `Inspector adjudica a ${quien} ${TURNOS[o.turno].toLowerCase()} del ${dia(o.fecha)}${sinDescanso ? ' (sin descanso, con autorización)' : ''}`);
 });
 const darTurno = quien => guardar(e => {
   e.turno = ordenar(e.puntos, e.detalle).indexOf(quien); e.pasadas = 0; e.volver = '';
@@ -467,7 +476,7 @@ const vistas = {
     <h3>Ayuda</h3>${sec('ayuda', 'Cómo funciona', 'Turnos, puntos y avisos', lineas([
       ['Quién elige', 'Primero quien tiene más puntos. A igualdad, el número de agente más bajo.'],
       ['Cuando te toca', 'Pulsa «Me lo quedo» y Aceptar, o «Renuncio esta vez» para que pase al siguiente. Tienes 24 horas para elegir. Si no contestas, el inspector puede saltar tu turno.'],
-      ['Turno bloqueado', 'No se puede coger si estás ausente, si ya trabajas ese turno o si ya doblas ese día.'],
+      ['Turno bloqueado', 'No se puede coger si estás ausente, si ya trabajas ese turno si ya doblas ese día o si no hay descanso (noche seguida de mañana). Esto último solo lo puede saltar el inspector con autorización del jefe.'],
       ['Cuadrante', 'Los agentes solo lo consultan. Los turnos extra salen en rojo.'],
       ['Avisos', 'Actívalos en esta pantalla, en cada móvil. Al cerrar sesión dejan de llegar.']]))}
     ${sec('datos', 'Protección de datos', 'Qué se guarda y quién lo ve', '<p class="mu">Borrador pendiente de revisión por el Ayuntamiento.</p>' + lineas([
@@ -511,7 +520,10 @@ const vistas = {
 
 // Agentes para adjudicar: los que no pueden (ausentes o ya con turno) salen desactivados
 let paraAdjudicar = '';
-const opcionesAgente = o => '<option value="">Elige agente</option>' + AGENTES.map(a => { const no = o && motivo(estado, a, o); return `<option value="${a}" ${no ? 'disabled' : ''}>${a}${no ? ' (no puede)' : ''}</option>`; }).join('');
+const opcionesAgente = o => '<option value="">Elige agente</option>' + AGENTES.map(a => {
+  const no = o && motivo(estado, a, o, true), aviso = no ? ' (no puede)' : o && descanso(estado, a, o) ? ' (sin descanso)' : '';
+  return `<option value="${a}" ${no ? 'disabled' : ''}>${a}${aviso}</option>`;
+}).join('');
 
 // Documentos: la app solo guarda nombre y enlace; los archivos siguen en Drive
 let filtro = '';
@@ -798,7 +810,8 @@ $('#vista').onsubmit = e => {
   });
   if (form.id === 'adjudicar' && f.libre && f.agente) {
     const o = estado.ofertas[f.libre];
-    confirmar(`¿Adjudicar a ${f.agente}?`, `Turno de ${TURNOS[o.turno].toLowerCase()} · ${dia(o.fecha)}`, () => adjudicar(f.libre, f.agente));
+    const sinDescanso = descanso(estado, f.agente, o);
+    confirmar(`¿Adjudicar a ${f.agente}?`, `Turno de ${TURNOS[o.turno].toLowerCase()} · ${dia(o.fecha)}${sinDescanso ? `. Atención: ${f.agente} no tendría descanso entre turnos. Acepta solo si el jefe lo ha autorizado expresamente.` : ''}`, () => adjudicar(f.libre, f.agente, !!sinDescanso));
   }
   if (form.id === 'orden') darTurno(f.agente);
   if (form.id === 'doc') {
