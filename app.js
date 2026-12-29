@@ -11,10 +11,13 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '4.4';
+const VERSION = '4.5';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
+// Servicios de especial consideración (Reglamento de servicios extraordinarios, art. 4.3): mes-día y turnos
+const ESPECIALES = { '12-24':['TM','TT','TN'], '12-25':['TM','TT','TN'], '12-31':['TM','TT','TN'], '01-01':['TM','TT'], '01-05':['TT','TN'], '01-06':['TM','TT'] };
+const especial = o => ESPECIALES[o.fecha.slice(5)]?.includes(o.turno) ? '<div class="especial">★ Especial consideración</div>' : '';
 const CODIGOS = { M:'Mañana', T:'Tarde', N:'Noche', MT:'10 a 18 h', L:'Libre', V:'Vacaciones', AP:'Asuntos pr.', BJ:'Baja', CP:'Compens.', HF:'Formación', EX:'Examen', HOS:'Hospital', OF:'Oficial' };
 // Online no se guardan motivos de salud: solo "No disponible"
 if (EN_LINEA) { delete CODIGOS.BJ; delete CODIGOS.HOS; CODIGOS.ND = 'No disponible'; }
@@ -426,7 +429,7 @@ const vistas = {
       const der = o.agente ? `<span class="ok">✓ ${esc(o.agente)}</span>`
         : no ? '<span class="candado">Bloqueado</span>'
         : toca === yo ? `<button class="pri" data-a="elegir" data-id="${esc(id)}">Me lo quedo</button>` : '<span class="mu">Libre</span>';
-      h += `<div class="card fila oferta ${no ? 'bloqueada' : ''}"><div><b>${esc(dia(o.fecha))}</b><div class="mu">${TURNOS[o.turno]}</div>${no ? `<div class="razon">No puedes: ${no}</div>` : ''}</div>${der}</div>`;
+      h += `<div class="card fila oferta ${no ? 'bloqueada' : ''}"><div><b>${esc(dia(o.fecha))}</b><div class="mu">${TURNOS[o.turno]}</div>${especial(o)}${no ? `<div class="razon">No puedes: ${no}</div>` : ''}</div>${der}</div>`;
     });
     return h;
   },
@@ -507,7 +510,7 @@ const vistas = {
     const num = (k, t) => `<label class="campo"><span>${t}</span><input type="number" name="${k}" min="0" step="1" inputmode="numeric" placeholder="0"></label>`;
     return tarjetaPendientes() + `<div class="datos">${dato(libres().length, 'Turnos libres', 'libres')}${dato(vigentes().filter(([, o]) => o.agente).length, 'Cubiertos', 'cubiertos')}${dato(toca || '—', 'Elige ahora')}${dato(fuera, 'Ausentes hoy', 'ausentes')}</div>${panel}` +
     `<div class="card"><b>Ofertar un turno</b><form id="nueva"><input type="date" name="fecha" required><select name="turno">${Object.entries(TURNOS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><button class="pri">Publicar</button></form></div>` +
-    sec('lista', 'Turnos publicados', `${vigentes().length} en total`, vigentes().map(([id, o]) => `<div class="fila linea"><div>${esc(dia(o.fecha))}<div class="mu">${TURNOS[o.turno]} · ${o.agente || 'libre'}</div></div><div>${o.agente ? `<button data-a="soltar" data-id="${esc(id)}">Liberar</button> ` : ''}<button data-a="borrar" data-id="${esc(id)}" aria-label="Borrar turno">Borrar</button></div></div>`).join('') || '<p class="mu">No hay turnos.</p>') +
+    sec('lista', 'Turnos publicados', `${vigentes().length} en total`, vigentes().map(([id, o]) => `<div class="fila linea"><div>${esc(dia(o.fecha))}<div class="mu">${TURNOS[o.turno]} · ${o.agente || 'libre'}</div>${especial(o)}</div><div>${o.agente ? `<button data-a="soltar" data-id="${esc(id)}">Liberar</button> ` : ''}<button data-a="borrar" data-id="${esc(id)}" aria-label="Borrar turno">Borrar</button></div></div>`).join('') || '<p class="mu">No hay turnos.</p>') +
     sec('adjudicar', 'Adjudicar turno y orden', 'Dar un turno o decidir quién elige', `<form id="adjudicar"><label class="campo ancho"><span>Turno libre</span><select name="libre" required>${libres().map(([id, o]) => `<option value="${esc(id)}" ${id === paraAdjudicar ? 'selected' : ''}>${esc(dia(o.fecha))} · ${TURNOS[o.turno]}</option>`).join('') || '<option value="">No hay turnos libres</option>'}</select></label>
       <label class="campo ancho"><span>Para</span><select name="agente" required>${opcionesAgente(estado.ofertas?.[paraAdjudicar] || libres()[0]?.[1])}</select></label><button class="pri ancho">Adjudicar</button></form>
       <form id="orden"><label class="campo ancho"><span>Quién elige ahora</span><select name="agente">${ordenar(estado.puntos, estado.detalle).map(a => `<option ${a === (leToca() || ordenar(estado.puntos, estado.detalle)[estado.turno]) ? 'selected' : ''}>${a}</option>`).join('')}</select></label><button class="ancho">Dar el turno de elegir</button></form>${toca ? `<div class="linea"><p class="mu">Ahora elige <b>${toca}</b>. Tiene 24 horas.</p><div class="botones"><button data-a="saltar">Saltar el turno de ${toca}</button></div></div>` : ''}${estado.volver ? `<p class="mu">Después seguirá ${esc(estado.volver)}.</p>` : ''}`) +
