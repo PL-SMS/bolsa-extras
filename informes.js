@@ -187,10 +187,11 @@ function estilos() {
 }
 const letraCol = c => 'ABCDEFGHIJKLMNOP'[c];
 function hojaXL() {
-  const filas = [], uniones = [];
+  const filas = [], uniones = [], cortes = [];
   let f = 0;
   const h = {
     fila() { return ++f; },
+    corte() { cortes.push(f); },
     pon(c, u, v, estilo) {
       for (let i = c; i < c + u; i++) (filas[f] ||= [])[i] = { v:i === c ? v : '', estilo };
       if (u > 1) uniones.push(`${letraCol(c)}${f}:${letraCol(c + u - 1)}${f}`);
@@ -201,11 +202,13 @@ function hojaXL() {
         return typeof x.v === 'number' ? `<c ${ref}><v>${x.v}</v></c>` : x.v === '' ? `<c ${ref}/>` : `<c ${ref} t="inlineStr"><is><t xml:space="preserve">${xml(x.v)}</t></is></c>`;
       };
       const datos = filas.map((fila, n) => fila ? `<row r="${n}" ht="16" customHeight="1">${fila.map((x, c) => x ? celda(x, n, c) : '').join('')}</row>` : '').join('');
-      return `${CAB}<worksheet xmlns="${NS}spreadsheetml/2006/main" xmlns:r="${REL}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews><sheetFormatPr defaultRowHeight="16"/>`
+      return `${CAB}<worksheet xmlns="${NS}spreadsheetml/2006/main" xmlns:r="${REL}"><sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews><sheetFormatPr defaultRowHeight="16"/>`
         + `<cols><col min="1" max="16" width="6.3" customWidth="1"/></cols><sheetData>${datos}</sheetData>`
         + (uniones.length ? `<mergeCells count="${uniones.length}">${uniones.map(u => `<mergeCell ref="${u}"/>`).join('')}</mergeCells>` : '')
-        + `<printOptions horizontalCentered="1"/><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>`
-        + `<headerFooter><oddFooter>&amp;L&amp;8${xml(pie)}&amp;R&amp;8Página &amp;P de &amp;N</oddFooter></headerFooter>${conLogo ? '<drawing r:id="rId1"/>' : ''}</worksheet>`;
+        + `<printOptions horizontalCentered="1"/><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" scale="88" orientation="portrait"/>`
+        + `<headerFooter><oddFooter>&amp;L&amp;8${xml(pie)}&amp;R&amp;8Página &amp;P de &amp;N</oddFooter></headerFooter>`
+        + (cortes.length ? `<rowBreaks count="${cortes.length}" manualBreakCount="${cortes.length}">${cortes.map(n => `<brk id="${n}" max="16383" man="1"/>`).join('')}</rowBreaks>` : '')
+        + `${conLogo ? '<drawing r:id="rId1"/>' : ''}</worksheet>`;
     }
   };
   CUERPO.forEach((t, i) => { h.fila(); h.pon(2, 14, t, i ? 'gris' : 'membrete'); });
@@ -217,7 +220,7 @@ export function xlsx(partes, pie) {
   let h;
   partes.forEach(p => {
     if (p.h1) {
-      if (p.hoja && !hojas.some(([n]) => n === p.hoja)) hojas.push([p.hoja, h = hojaXL()]); else h.fila();
+      if (p.hoja && !hojas.some(([n]) => n === p.hoja)) hojas.push([p.hoja, h = hojaXL()]); else { if (p.salto) h.corte(); h.fila(); }
       h.fila(); h.pon(0, 16, p.h1, 'titulo'); h.fila(); h.pon(0, 16, p.sub, 'gris');
     } else if (p.h2) { h.fila(); h.fila(); h.pon(0, 16, p.h2, 'seccion'); }
     else if (p.cols) {

@@ -211,3 +211,24 @@ dialog form>p b{font-size:18px}
 .cat{flex:1 0 100%;font-weight:800;color:var(--oro);margin-top:8px}
 .precio{flex:1 0 100%;display:grid;grid-template-columns:1fr 1fr;gap:6px 8px}.precio em{grid-column:1/-1;font-style:normal;font-size:12px;color:var(--mu)}
 .precio label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--mu);min-width:0}.precio input{width:100%}
+#precios label.campo.ancho{display:block}#precios label.campo span{display:block;margin-bottom:4px}#precios textarea{width:100%}
+/* ---------- v6.1 ---------- */
+.hero{display:flex;gap:14px;align-items:center;padding:16px}.hero img{object-fit:contain}.hero h2{margin:0;font-size:24px}.hero small{color:var(--mu)}
+.cita{border-top:1px solid #ffffff14;padding:10px 16px;font-style:italic;font-size:13px;color:#e9d9a8;text-align:center}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}.g2>.box{margin:0;padding:12px;display:flex;gap:10px;align-items:center;text-align:left;color:var(--tx);min-width:0}
+.g2 span{min-width:0}.g2 b{display:block;font-size:18px;color:var(--oro)}.g2 small{display:block;color:var(--mu);font-size:11px;font-weight:600;line-height:1.2}
+.nota_{font-size:13.5px;overflow-wrap:anywhere}
+.entra{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px 14px;align-items:flex-end}.entra textarea{flex:1 0 100%;min-height:42px}.entra .campo{flex:1 1 100px}
+.pz .tb{display:grid;grid-template-columns:1.25fr 1fr 1fr 1fr;border:1px solid #e9c46a3d;border-radius:14px;overflow:hidden;background:#0b1430}
+.pz .tb>*{padding:6px 3px;text-align:center;border-top:1px solid #ffffff12;min-width:0}.pz .tb>.h{border-top:0;font-size:10px;letter-spacing:.12em;color:var(--oro);font-weight:800;background:#e9c46a14}
+.pz .tb>.n{text-align:left;padding-left:9px;font-size:11px;color:#c8d3f0;display:flex;align-items:center;line-height:1.2}
+.pz .tb b{display:block;font-size:13.5px}.pz .tb small{display:block;color:var(--mu);font-size:10px}
+.pz input{width:100%;min-width:0;min-height:0;padding:4px 2px;text-align:center;font-size:13px;font-weight:800;border-radius:8px;border:1px solid #e9c46a80;margin-bottom:2px}
+.pz .pie{font-size:11px;color:var(--mu);text-align:center;margin:7px 0 0}
+.ot{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}.ot>div{background:#0b1430;border:1px solid #ffffff14;border-radius:11px;padding:6px 9px;font-size:11px;color:#c8d3f0;display:flex;justify-content:space-between;align-items:center;gap:4px;min-width:0}
+.ot b{color:var(--oro);font-size:13px;white-space:nowrap}.ot input{width:64px;flex:none;margin:0}
+.pz .fe{display:flex;justify-content:space-between;width:100%;background:none;border:0;box-shadow:none;padding:10px 2px 0;color:#c8d3f0;font-size:12.5px;font-weight:400}.pz .fe b{color:var(--oro)}
+.pz .festivos{display:block;margin-top:10px;font-size:11px;color:var(--mu)}.pz textarea{width:100%;margin-top:4px}
+.pz .bt{display:flex;gap:8px;margin-top:10px}.pz .bt button{flex:1;border-radius:999px;padding:9px;font-size:13px}
+#concepto label[hidden]{display:none}
+.pz{display:block;width:100%}.pz .bt{width:100%}
