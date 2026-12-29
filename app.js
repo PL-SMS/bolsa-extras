@@ -11,7 +11,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '5.0';
+const VERSION = '5.3';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -353,9 +353,11 @@ function semana() {
   return `<button class="card sem" data-a="ir" data-v="cuadrante"><span class="cab"><b>${salto ? 'Tu próxima semana de turno' : 'Tu semana de turno'}</b><span class="mu">${corto(lista[0].d)} – ${corto(lista[6].d)}</span></span>
     <span class="dias">${lista.map(({ d, f, k }) => {
       const c = PRIVADOS.includes(k.c) ? 'ND' : k.c, t = c === 'L' ? '–' : c === 'MT' ? 'M/T' : k.c2 ? c + '/' + k.c2 : c;
-      return `<span class="d ${f === hoy ? 'hoy' : ''}"><small>${'DLMXJVS'[d.getDay()]}</small><b>${d.getDate()}</b><i class="c-${c}">${t}</i><em>${k.x}</em></span>`;
+      // Libre con extra: como en el cuadrante, sin la L y con la letra en rojo sobre blanco
+      if (c === 'L' && k.x) return `<span class="d solo ${f === hoy ? 'hoy' : ''}"><small>${'DLMXJVS'[d.getDay()]}</small><b>${d.getDate()}</b><i class="${k.x.length > 1 ? 'doble' : ''}">${k.x}</i><em></em></span>`;
+      return `<span class="d c-${c} ${f === hoy ? 'hoy' : ''}"><small>${'DLMXJVS'[d.getDay()]}</small><b>${d.getDate()}</b><i class="${t.length > 1 ? 'doble' : ''}">${c === 'L' ? 'L' : t}</i><em>${k.x}</em></span>`;
     }).join('')}</span>
-    <span class="mu">${esc(pie)}${lista.some(x => x.k.x) ? ' · <span class="rojo">en rojo</span>, turno extra' : ''}</span></button>`;
+    <span class="mu">${esc(pie)}${lista.some(x => x.k.x) ? ' · en blanco o debajo, turno extra' : ''}</span></button>`;
 }
 
 // Una frase al día en el Inicio, según el día del mes
