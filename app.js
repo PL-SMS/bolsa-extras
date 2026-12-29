@@ -1,5 +1,6 @@
 import { firebaseConfig, avisosURL } from './config.js';
 import { leerExcel } from './importar.js';
+import * as INF from './informes.js';
 
 const EN_LINEA = !!firebaseConfig;
 const DOMINIO = '@bolsa.local';
@@ -11,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '5.3';
+const VERSION = '6.0';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -112,7 +113,16 @@ function motivo(e, a, o, autorizado) {
 
 // ---------- Sincronización ----------
 const completar = v => ({ ...inicial(), ...v, ...(v?.reparto || {}), ofertas:v?.reparto?.ofertas || {}, cambios:v?.cambios || {} });
-const REPARTO = ['ofertas','turno','pasadas','volver','log'];
+const REPARTO = ['ofertas','turno','pasadas','volver','log','desde'];
+// Fuera de «bolsa»: cada rama tiene sus propios permisos de lectura
+const extra = { tarifas:null, precios:null, conceptos:{}, drive:null };
+const dato = k => EN_LINEA ? extra[k] : estado?.[k];
+const clave = a => a.replace('-', '').toLowerCase();
+let ponerDato = (ruta, valor) => guardar(e => {
+  const [rama, quien, id] = ruta.split('/');
+  if (rama === 'conceptos') { e.conceptos ||= {}; e.conceptos[quien] ||= {}; if (valor) e.conceptos[quien][id] = valor; else delete e.conceptos[quien][id]; }
+  else if (rama === 'privado') e.precios = valor; else e[rama] = valor;
+});
 
 function pantallaAcceso(entrar) {
   estado = null;
@@ -142,7 +152,9 @@ async function conectar() {
     const app = initializeApp(firebaseConfig);
     const base_ = db.getDatabase(app), auth = au.getAuth(app);
     const raiz = db.ref(base_, 'bolsa'), reparto = db.ref(base_, 'bolsa/reparto');
-    let dejar = null, dejarMotivos = null;
+    let dejar = null, dejarMotivos = null, dejarExtra = [];
+    ponerDato = (ruta, valor) => db.set(db.ref(base_, ruta), valor)
+      .catch(() => alert('No se ha podido guardar. Falta actualizar las reglas en Firebase.'));
     escribirMotivo = (id, texto) => db.set(db.ref(base_, 'privado/motivos/' + id), texto)
       .catch(() => alert('El turno se ha publicado, pero el motivo no se ha guardado. Falta actualizar las reglas en Firebase.'));
     const fallo = () => alert('No se ha podido guardar. Revisa la conexión y tus permisos.');
@@ -183,6 +195,7 @@ async function conectar() {
     cambiarClave = clave => au.updatePassword(auth.currentUser, clave);
     au.onAuthStateChanged(auth, async user => {
       dejar?.(); dejar = null; dejarMotivos?.(); dejarMotivos = null; motivos = {};
+      dejarExtra.forEach(f => f()); dejarExtra = []; Object.assign(extra, { tarifas:null, precios:null, conceptos:{}, drive:null });
       if (!user) { $('#modo').textContent = 'Sin sesión'; return pantallaAcceso((c, p) => au.signInWithEmailAndPassword(auth, c, p)); }
       const n = user.email.split('@')[0];
       yo = n === 'gestor' || n === 'inspector' ? n.toUpperCase() : 'A-' + n.slice(1);
@@ -194,28 +207,41 @@ async function conectar() {
       dejar = db.onValue(raiz, s => { estado = completar(s.val()); pintar(); },
         () => { $('#modo').textContent = 'Sin permiso: revisa las reglas'; });
       if (gestor()) dejarMotivos = db.onValue(db.ref(base_, 'privado/motivos'), s => { motivos = s.val() || {}; if (estado) pintar(); }, () => {});
+      const oir = (ruta, poner) => dejarExtra.push(db.onValue(db.ref(base_, ruta), s => { poner(s.val()); if (estado) pintar(); }, () => {}));
+      oir('tarifas', v => extra.tarifas = v);
+      if (gestor()) {
+        oir('privado/precios', v => extra.precios = v);
+        oir('conceptos', v => extra.conceptos = v || {});
+        oir('drive', v => extra.drive = v);
+      } else oir('conceptos/' + n, v => extra.conceptos = { [n]:v || {} });
       $('#modo').textContent = 'Online · sincronizado';
       if ('Notification' in window && Notification.permission === 'granted') activarAvisos();
     });
     // Transacción: dos móviles no pueden quedarse el mismo turno.
     // El gestor escribe en todo; un agente solo en el reparto (lo imponen las reglas).
     const aQuien = e => {
+      if (e.parada) return '';
       const hoy = iso(new Date());
       const quedan = Object.values(e.ofertas || {}).some(o => !o.agente && o.fecha >= hoy);
       return quedan && e.pasadas < AGENTES.length ? ordenar(e.puntos, e.detalle)[e.turno % AGENTES.length] : '';
     };
+    // A quién le toca, esté o no parada la elección (para contar sus 24 horas)
+    const sigue = e => aQuien({ ...e, parada:0 });
     const escribirCambio = cambio => gestor()
       ? db.runTransaction(raiz, v0 => {
           if (!v0) return v0;
-          const e = completar(v0);
+          const e = completar(v0), antes = sigue(e);
           if (cambio(e) === false) return;
-          const { puntos, detalle, historico, cambios, avisos, docs, ofertas, turno, pasadas, volver, log } = e;
-          return JSON.parse(JSON.stringify({ puntos, detalle, historico, cambios, avisos, docs, reparto:{ ofertas, turno, pasadas, volver, log } }));
+          if (sigue(e) !== antes) e.desde = Date.now();
+          const { puntos, detalle, historico, cambios, avisos, docs, parada, ofertas, turno, pasadas, volver, log, desde } = e;
+          return JSON.parse(JSON.stringify({ puntos, detalle, historico, cambios, avisos, docs, parada:parada || null, reparto:{ ofertas, turno, pasadas, volver, log, desde } }));
         }).catch(fallo)
       : db.runTransaction(reparto, r => {
           if (!r) return r;
           const e = { ...structuredClone(estado), ofertas:{}, log:[], volver:'', ...r };
+          const antes = sigue(e);
           if (cambio(e) === false) return;
+          if (sigue(e) !== antes) e.desde = Date.now();
           return JSON.parse(JSON.stringify(Object.fromEntries(REPARTO.map(k => [k, e[k]]))));
         }).catch(fallo);
     guardar = async cambio => {
@@ -233,8 +259,9 @@ async function conectar() {
     if (canal) canal.onmessage = e => { estado = e.data; pintar(); };
     guardar = async cambio => {
       const copia = structuredClone(estado);
+      const antes = leToca();
       if (cambio(copia) === false) return;
-      estado = copia; escribir('estado2', JSON.stringify(estado)); canal?.postMessage(estado); pintar();
+      estado = copia; if (leToca() !== antes) estado.desde = Date.now(); escribir('estado2', JSON.stringify(estado)); canal?.postMessage(estado); pintar();
     };
     $('#modo').textContent = 'Demo · datos inventados';
     pintar();
@@ -276,10 +303,10 @@ const darTurno = quien => guardar(e => {
   e.turno = ordenar(e.puntos, e.detalle).indexOf(quien); e.pasadas = 0; e.volver = '';
   anota(e, `Inspector: ahora elige ${quien}`);
 });
-function confirmar(titulo, detalle, alAceptar) {
+function confirmar(titulo, detalle, alAceptar, si = 'Aceptar', clase = 'pri') {
   const h = $('#hoja');
   h.innerHTML = `<form method="dialog"><p><b>${esc(titulo)}</b></p><p>${esc(detalle)}</p>
-  <div class="botones"><button type="button" data-h="cancelar">Cancelar</button><button type="button" class="pri" data-h="aceptar">Aceptar</button></div></form>`;
+  <div class="botones"><button type="button" data-h="cancelar">Cancelar</button><button type="button" class="${clase}" data-h="aceptar">${esc(si)}</button></div></form>`;
   h.onclick = ev => {
     const q = ev.target.closest('[data-h]')?.dataset.h;
     if (ev.target !== h && !q) return;
@@ -307,7 +334,7 @@ function tarjetaPendientes() {
 
 const elegirTurno = id => guardar(e => {
   const o = e.ofertas?.[id];
-  if (!o || o.agente || pasado(o) || ordenar(e.puntos, e.detalle)[e.turno] !== yo) return false;
+  if (e.parada || !o || o.agente || pasado(o) || ordenar(e.puntos, e.detalle)[e.turno] !== yo) return false;
   if (motivo(e, yo, o)) return false;
   o.agente = yo; e.pasadas = 0; avanzar(e);
   anota(e, `${yo} coge ${TURNOS[o.turno].toLowerCase()} del ${dia(o.fecha)}`);
@@ -315,6 +342,7 @@ const elegirTurno = id => guardar(e => {
 const elegir = async id => { const r = await elegirTurno(id); if (r?.committed) avisar?.('inspector'); };
 
 const pasar = (quien, saltado) => guardar(e => {
+  if (e.parada && !saltado) return false;
   if (ordenar(e.puntos, e.detalle)[e.turno] !== quien) return false;
   e.pasadas++; avanzar(e);
   anota(e, saltado ? `Inspector salta el turno de ${quien}` : `${quien} pasa turno`);
@@ -424,36 +452,44 @@ const vistas = {
       <div class="card">${formNota('mia', 'Escribe tu nota')}<p class="mu">Solo se guarda en este móvil. No escribas datos de terceros.</p></div>`}`;
   },
   turnos() {
-    const toca = leToca();
+    const toca = leToca(), parada = !!estado.parada;
     const pestanas = `<div class="subp">${[['pend', 'Pendientes'], ['hechos', 'Realizados']].map(([k, n]) => `<button data-a="sub" data-sub="${k}" class="${subturnos === k ? 'activo' : ''}" aria-pressed="${subturnos === k}">${n}</button>`).join('')}</div>`;
     if (subturnos === 'hechos') return pestanas + vistaHechos();
     let h = pestanas;
-    h += toca === yo
-      ? `<div class="card aviso"><b>Te toca elegir</b><p class="mu">Coge un turno o pasa al siguiente.</p><button data-a="pasar">Renuncio esta vez</button></div>`
-      : `<div class="card turnoDe">${toca ? `Ahora elige <b>${toca}</b>` : '<b>Reparto cerrado</b>'}</div>`;
+    const cabeza = parada ? ['rojo', 'Elección parada', 'El inspector la reanudará. De momento no se puede elegir.']
+      : toca === yo ? ['ok', 'Te toca elegir', `Coge un turno o renuncia.${plazo() ? ` Plazo: ${plazo()}.` : ''}`]
+      : toca ? ['ok', `Ahora elige ${toca}`, plazo() ? `Plazo: ${plazo()}` : 'Reparto en marcha'] : ['gris', 'Reparto cerrado', 'No hay turnos por elegir'];
+    h += `<div class="box ${toca === yo && !parada ? 'tuyo' : ''}"><div class="r"><div class="t grande_"><b><span class="luz ${cabeza[0]}"></span>${cabeza[1]}</b><small>${cabeza[2]}</small></div>${toca === yo && !parada ? '<button class="btn2" data-a="pasar">Renuncio</button>' : ''}</div>${gestor() && EN_LINEA && toca && !parada ? `<div class="r"><button class="ancho" data-a="avisar">Volver a avisar a ${toca}</button></div>` : ''}</div>`;
     if (!gestor()) {
       const av = estadoAvisos === 'ok' ? '' : bloqueAvisos();
       if (av) h += `<div class="card">${av}</div>`;
-    } else if (EN_LINEA && toca) h += `<div class="card"><button data-a="avisar">Volver a avisar a ${toca}</button></div>`;
-    vigentes().forEach(([id, o]) => {
+    }
+    const turno = ([id, o]) => {
       const no = !o.agente && !gestor() ? motivo(estado, yo, o) : '';
-      const der = o.agente ? `<span class="ok">✓ ${esc(o.agente)}</span>`
-        : no ? '<span class="candado">Bloqueado</span>'
-        : toca === yo ? `<button class="pri" data-a="elegir" data-id="${esc(id)}">Me lo quedo</button>` : '<span class="mu">Libre</span>';
-      h += `<div class="card fila oferta ${no ? 'bloqueada' : ''}"><div><b>${esc(dia(o.fecha))}</b><div class="mu">${TURNOS[o.turno]}</div>${especial(o)}${no ? `<div class="razon">No puedes: ${no}</div>` : ''}</div>${der}</div>`;
-    });
-    return h;
+      const d = new Date(o.fecha + 'T12:00');
+      const der = o.agente ? `<span class="pill ok">✓ ${esc(o.agente)}</span>`
+        : no ? '<span class="pill">Bloqueado</span>'
+        : toca === yo && !parada ? `<button class="btn2 pri" data-a="elegir" data-id="${esc(id)}">Me lo quedo</button>` : '<span class="pill">Libre</span>';
+      return `<div class="r ${no ? 'bloq' : ''}"><div class="fecha"><b>${d.getDate()}</b><small>${d.toLocaleDateString('es-ES', { month:'short' }).replace('.', '')}</small></div><div class="t"><b>${TURNOS[o.turno]}</b><small>${mayus(d.toLocaleDateString('es-ES', { weekday:'long' }))}</small>${especial(o)}${no ? `<div class="razon">No puedes: ${no}</div>` : ''}</div>${der}</div>`;
+    };
+    const v = vigentes(), grupos = [['TURNOS LIBRES', v.filter(([, o]) => !o.agente)], ['CUBIERTOS', v.filter(([, o]) => o.agente)]];
+    return h + (grupos.filter(([, l]) => l.length).map(([n, l]) => `<h6>${n} · ${l.length}</h6>${caja(l.map(turno).join(''))}`).join('') || '<p class="mu">No hay turnos publicados.</p>');
   },
   docs() {
     const docs = [...(estado.docs || [])].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-    const tarjetas = docs.map(d => `<div class="card fila doc" data-n="${esc(llano(d.nombre))}" ${llano(d.nombre).includes(llano(filtro)) ? '' : 'hidden'}><a href="${esc(esDrive(d.url) ? d.url : '#')}" target="_blank" rel="noopener">${esc(d.nombre)}</a>${gestor() ? `<button data-a="quitardoc" data-id="${esc(d.id)}" aria-label="Quitar ${esc(d.nombre)}">✕</button>` : ''}</div>`).join('');
-    return `<h3>Documentos</h3>${docs.length ? `<input type="search" id="buscar" placeholder="Buscar" aria-label="Buscar documento" value="${esc(filtro)}">` : ''}
-    ${tarjetas || `<div class="card"><p class="mu">${gestor() ? 'Aún no hay enlaces. Añade el primero abajo.' : 'Aún no hay documentos.'}</p></div>`}
-    ${gestor() ? `<div class="card"><b>Añadir enlace</b><form id="doc"><label class="campo ancho"><span>Nombre</span><input name="nombre" maxlength="60" required placeholder="Actas y diligencias"></label><label class="campo ancho"><span>Enlace de Drive</span><input type="url" name="url" required placeholder="https://drive.google.com/…"></label><button class="pri ancho">Añadir</button></form></div>` : ''}
+    const tipo = d => /reglamento|acuerdo|convenio/i.test(d.nombre) ? 0 : /manual|ayuda/i.test(d.nombre) ? 2 : 1;
+    const una = d => `<div class="r doc" data-n="${esc(llano(d.nombre))}" ${llano(d.nombre).includes(llano(filtro)) ? '' : 'hidden'}><a href="${esc(esDrive(d.url) ? d.url : '#')}" target="_blank" rel="noopener">${ico('doc')}<span class="t"><b>${esc(d.nombre)}</b><small>Abrir en Drive</small></span></a>${gestor() ? `<button data-a="quitardoc" data-id="${esc(d.id)}" aria-label="Quitar ${esc(d.nombre)}">✕</button>` : '<span class="go">›</span>'}</div>`;
+    const grupos = ['REGLAMENTOS Y ACUERDOS', 'DOCUMENTOS', 'AYUDA'].map((n, i) => { const l = docs.filter(d => tipo(d) === i); return l.length ? `<h6>${n}</h6>${caja(l.map(una).join(''))}` : ''; }).join('');
+    return `${docs.length ? `<input type="search" id="buscar" placeholder="Buscar documento" aria-label="Buscar documento" value="${esc(filtro)}">` : ''}
+    ${grupos || caja(`<div class="r"><p class="mu">${gestor() ? 'Aún no hay enlaces. Añade el primero abajo.' : 'Aún no hay documentos.'}</p></div>`)}
+    ${gestor() ? `<h6>AÑADIR ENLACE</h6><div class="box pad"><form id="doc"><label class="campo ancho"><span>Nombre</span><input name="nombre" maxlength="60" required placeholder="Actas y diligencias"></label><label class="campo ancho"><span>Enlace de Drive</span><input type="url" name="url" required placeholder="https://drive.google.com/…"></label><button class="pri ancho">Añadir</button></form></div>` : ''}
     <p class="mu">Se abren en Google Drive, con los permisos de tu cuenta.</p>`;
   },
   clasif() {
-    return ordenar(estado.puntos, estado.detalle).map((a, i) => `<div class="card fila ${i ? '' : 'primero'}"><span><span class="pos">${i + 1}</span><b>${a}</b>${a === yo ? ' (tú)' : ''}</span><b>${estado.puntos[a].toFixed(2).replace('.', ',')}</b></div>`).join('') + (gestor() ? '' : miHistorial());
+    const orden = ordenar(estado.puntos, estado.detalle), max = Math.max(...orden.map(a => estado.puntos[a]), 1);
+    const podio = [1, 0, 2].map(i => `<div class="p${i + 1}${orden[i] === yo ? ' yo' : ''}"><em>${i + 1}</em><b>${orden[i]}</b><span>${num2(estado.puntos[orden[i]])}</span></div>`).join('');
+    const resto = orden.slice(3).map((a, i) => `<div class="r ${a === yo ? 'mio' : ''}"><span class="n">${i + 4}</span><div class="t"><b>${a}${a === yo ? ' · tú' : ''}</b><div class="barrap"><i style="width:${estado.puntos[a] / max * 100}%"></i></div></div><b class="pts">${num2(estado.puntos[a])}</b></div>`).join('');
+    return `<h6>CLASIFICACIÓN DE LA BOLSA</h6><div class="podio">${podio}</div>${caja(resto)}${gestor() ? '' : miHistorial()}`;
   },
   cuadrante() {
     const n = new Date(mes.getFullYear(), mes.getMonth() + 1, 0).getDate();
@@ -490,47 +526,71 @@ const vistas = {
     <h3>Este móvil</h3>${EN_LINEA ? avisos : ''}${fila('Actualizar la app', `Versión ${VERSION}`, 'actualizar')}
     <h3>Ayuda</h3>${sec('ayuda', 'Cómo funciona', 'Turnos, puntos y avisos', lineas([
       ['Quién elige', 'Primero quien tiene más puntos. A igualdad, el número de agente más bajo.'],
-      ['Cuando te toca', 'Pulsa «Me lo quedo» y Aceptar, o «Renuncio esta vez» para que pase al siguiente. Tienes 24 horas para elegir. Si no contestas, el inspector puede saltar tu turno.'],
+      ['Cuando te toca', 'Pulsa «Me lo quedo» y Aceptar, o «Renuncio esta vez» para que pase al siguiente. Tienes 24 horas para elegir. Si no contestas, el inspector puede saltar tu turno. Si la elección está parada, nadie puede elegir hasta que se reanude.'],
       ['Turno bloqueado', 'No se puede coger si estás ausente, si ya trabajas ese turno si ya doblas ese día o si no hay descanso (noche seguida de mañana). Mañana y noche del mismo día sí se puede, si no sales de noche esa mañana. El descanso solo lo puede saltar el inspector con autorización del jefe.'],
       ['Cuadrante', 'Los agentes solo lo consultan. Los turnos extra salen en rojo.'],
       ['Avisos', 'Actívalos en esta pantalla, en cada móvil. Al cerrar sesión dejan de llegar.']]))}
     ${sec('datos', 'Protección de datos', 'Qué se guarda y quién lo ve', '<p class="mu">Borrador pendiente de revisión por el Ayuntamiento.</p>' + lineas([
-      ['Qué se guarda', 'Número de agente (sin nombres ni teléfonos), cuadrante, puntos, turnos extra, avisos del tablón, enlaces a documentos, historial de movimientos y el identificador de cada móvil con avisos.'],
+      ['Qué se guarda', 'Número de agente (sin nombres ni teléfonos), cuadrante, puntos, turnos extra, avisos del tablón, enlaces a documentos, precios y conceptos para los informes, historial de movimientos y el identificador de cada móvil con avisos.'],
       ['Salud', 'Al leer el cuadrante del Drive no se guardan los motivos de baja.'],
-      ['Quién lo ve', 'Solo las cuentas de la app: los agentes y el inspector.'],
+      ['Quién lo ve', 'Solo las cuentas de la app. Cada agente ve su precio y sus conceptos; los precios de mandos y los conceptos de los demás solo los ve el inspector.'],
       ['Dónde está', 'En Firebase (Google), en servidores de Europa. Los avisos pasan por Cloudflare y van sin contenido.'],
       ['Mi agenda', 'Tus notas personales se quedan solo en tu móvil.']]))}
     ${jefe ? '<a class="card fila ajuste" href="manual.pdf" target="_blank" rel="noopener"><span><b>Manual de mantenimiento</b><span class="mu">PDF</span></span><span class="mu">›</span></a>' : ''}
     ${EN_LINEA ? '<div class="botones"><button class="salir" data-a="salir">Cerrar sesión</button></div>' : ''}`;
   },
   gestion() {
-    const toca = leToca(), hoy = iso(new Date());
+    const toca = leToca(), hoy = iso(new Date()), parada = !!estado.parada;
     const ausentes = [...MANDOS, ...AGENTES, ...FUERA].filter(a => AUSENCIAS.includes(casilla(a, hoy).c)), fuera = ausentes.length;
-    const dato = (n, t, k) => k ? `<button class="card dato ${desplegado === k ? 'abierto' : ''}" data-a="detalle" data-k="${k}" aria-expanded="${desplegado === k}"><b>${n}</b><span class="mu">${t} ${desplegado === k ? '▴' : '▾'}</span></button>` : `<div class="card dato"><b>${n}</b><span class="mu">${t}</span></div>`;
-    const fila = (a, b) => `<div class="linea"><b>${esc(a)}</b><div class="mu">${esc(b)}</div></div>`;
+    const cifra = (n, t, k) => k ? `<button class="${desplegado === k ? 'abierto' : ''}" data-a="detalle" data-k="${k}" aria-expanded="${desplegado === k}"><b>${n}</b><span>${t} ${desplegado === k ? '▴' : '▾'}</span></button>` : `<div><b>${n}</b><span>${t}</span></div>`;
+    const linea = (a, b) => `<div class="linea"><b>${esc(a)}</b><div class="mu">${esc(b)}</div></div>`;
     const detalles = {
-      libres:['Turnos libres', libres().map(([, o]) => fila(dia(o.fecha), TURNOS[o.turno])), 'No hay turnos libres.'],
-      cubiertos:['Turnos cubiertos', vigentes().filter(([, o]) => o.agente).map(([, o]) => fila(`${o.agente} · ${TURNOS[o.turno]}`, dia(o.fecha))), 'No hay turnos cubiertos.'],
-      ausentes:['No disponibles hoy', ausentes.map(a => { const c = casilla(a, hoy).c; return fila(a, PRIVADOS.includes(c) ? 'No disponible' : CODIGOS[c] || 'No disponible'); }), 'Hoy no falta nadie.'],
+      libres:['Turnos libres', libres().map(([, o]) => linea(dia(o.fecha), TURNOS[o.turno])), 'No hay turnos libres.'],
+      cubiertos:['Turnos cubiertos', vigentes().filter(([, o]) => o.agente).map(([, o]) => linea(`${o.agente} · ${TURNOS[o.turno]}`, dia(o.fecha))), 'No hay turnos cubiertos.'],
+      ausentes:['No disponibles hoy', ausentes.map(a => { const c = casilla(a, hoy).c; return linea(a, PRIVADOS.includes(c) ? 'No disponible' : CODIGOS[c] || 'No disponible'); }), 'Hoy no falta nadie.'],
     };
     const d = detalles[desplegado];
     const panel = d ? `<div class="card"><b>${d[0]}</b>${d[1].join('') || `<p class="mu">${d[2]}</p>`}</div>` : '';
-    const sec = (id, t, sub, html) => `<details class="card" data-sec="${id}" ${abiertas.has(id) ? 'open' : ''}><summary><b>${t}</b><span class="mu">${sub}</span></summary>${html}</details>`;
     const texto = toca ? `Bolsa de extras: ${toca}, te toca elegir. Quedan ${libres().length} turnos libres.` : 'Bolsa de extras: reparto cerrado.';
     const resumen = `Turnos libres:\n${libres().map(([, o]) => `- ${dia(o.fecha)}, ${TURNOS[o.turno].toLowerCase()}`).join('\n') || 'ninguno'}`;
-    const num = (k, t) => `<label class="campo"><span>${t}</span><input type="number" name="${k}" min="0" step="1" inputmode="numeric" placeholder="0"></label>`;
-    return tarjetaPendientes() + `<div class="datos">${dato(libres().length, 'Turnos libres', 'libres')}${dato(vigentes().filter(([, o]) => o.agente).length, 'Cubiertos', 'cubiertos')}${dato(toca || '—', 'Elige ahora')}${dato(fuera, 'Ausentes hoy', 'ausentes')}</div>${panel}` +
-    `<div class="card"><b>Ofertar un turno</b><form id="nueva"><input type="date" name="fecha" required><select name="turno">${Object.entries(TURNOS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><label class="campo ancho"><span>Motivo (solo lo ves tú)</span><input name="motivo" maxlength="80" placeholder="Fiestas, control…"></label><button class="pri">Publicar</button></form></div>` +
-    sec('lista', 'Turnos publicados', `${vigentes().length} en total`, vigentes().map(([id, o]) => `<div class="fila linea"><div>${esc(dia(o.fecha))}<div class="mu">${TURNOS[o.turno]} · ${o.agente || 'libre'}</div>${especial(o)}${porque(id)}</div><div>${o.agente ? `<button data-a="soltar" data-id="${esc(id)}">Liberar</button> ` : ''}<button data-a="borrar" data-id="${esc(id)}" aria-label="Borrar turno">Borrar</button></div></div>`).join('') || '<p class="mu">No hay turnos.</p>') +
-    sec('adjudicar', 'Adjudicar turno y orden', 'Dar un turno o decidir quién elige', `<form id="adjudicar"><label class="campo ancho"><span>Turno libre</span><select name="libre" required>${libres().map(([id, o]) => `<option value="${esc(id)}" ${id === paraAdjudicar ? 'selected' : ''}>${esc(dia(o.fecha))} · ${TURNOS[o.turno]}</option>`).join('') || '<option value="">No hay turnos libres</option>'}</select></label>
+    const control = `<div class="box"><div class="r"><div class="t grande_"><b><span class="luz ${parada ? 'rojo' : 'ok'}"></span>Elección ${parada ? 'parada' : 'en marcha'}</b><small>${parada ? 'Nadie puede elegir' : toca ? `Le toca a <em>${toca}</em>${plazo() ? ` · plazo ${plazo()}` : ''}` : 'Reparto cerrado'}</small></div>
+      ${parada ? '<button class="btn2 verde" data-a="reanudar">▶ Inicio</button>' : '<button class="btn2 rojo" data-a="parar">■ Stop</button>'}</div>
+      ${fila('chk', 'Comprobar cuadrante', 'Drive y app', `<div class="dos_"><button class="btn2 pri" data-a="comprobar" data-p="mes">Mensual</button><button class="btn2" data-a="comprobar" data-p="anio">Anual ${hoy.slice(0, 4)}</button></div>`)}</div>`;
+    const p = porApuntar();
+    const apuntar = caja(fila('cal', p.length ? `Por apuntar en el Drive: ${p.length}` : 'Cuadrante del Drive al día', p.length ? 'Se quitan solos cuando el Drive ya los tiene' : 'No hay turnos pendientes de apuntar')
+      + p.map(([id, o]) => `<div class="r"><div class="t"><b>${esc(o.agente)} · ${TURNOS[o.turno]}</b><small>${esc(dia(o.fecha))}</small></div><button class="btn2 pri" data-a="apuntado" data-id="${esc(id)}">Apuntado</button></div>`).join('')
+      + (EN_LINEA && estadoAvisos !== 'ok' && bloqueAvisos() ? `<div class="r">${bloqueAvisos()}</div>` : ''));
+    const publicados = vigentes().map(([id, o]) => `<div class="fila linea"><div>${esc(dia(o.fecha))}<div class="mu">${TURNOS[o.turno]} · ${o.agente || 'libre'}</div>${especial(o)}${porque(id)}</div><div>${o.agente ? `<button data-a="soltar" data-id="${esc(id)}">Liberar</button> ` : ''}<button data-a="borrar" data-id="${esc(id)}" aria-label="Borrar turno">Borrar</button></div></div>`).join('') || '<p class="mu">No hay turnos.</p>';
+    const adj = `<form id="adjudicar"><label class="campo ancho"><span>Turno libre</span><select name="libre" required>${libres().map(([id, o]) => `<option value="${esc(id)}" ${id === paraAdjudicar ? 'selected' : ''}>${esc(dia(o.fecha))} · ${TURNOS[o.turno]}</option>`).join('') || '<option value="">No hay turnos libres</option>'}</select></label>
       <label class="campo ancho"><span>Para</span><select name="agente" required>${opcionesAgente(estado.ofertas?.[paraAdjudicar] || libres()[0]?.[1])}</select></label><button class="pri ancho">Adjudicar</button></form>
-      <form id="orden"><label class="campo ancho"><span>Quién elige ahora</span><select name="agente">${ordenar(estado.puntos, estado.detalle).map(a => `<option ${a === (leToca() || ordenar(estado.puntos, estado.detalle)[estado.turno]) ? 'selected' : ''}>${a}</option>`).join('')}</select></label><button class="ancho">Dar el turno de elegir</button></form>${toca ? `<div class="linea"><p class="mu">Ahora elige <b>${toca}</b>. Tiene 24 horas.</p><div class="botones"><button data-a="saltar">Saltar el turno de ${toca}</button></div></div>` : ''}${estado.volver ? `<p class="mu">Después seguirá ${esc(estado.volver)}.</p>` : ''}`) +
-    sec('finales', 'Puntos finales del mes', 'Escribir solo el total de cada agente', seccionFinales()) +
-    sec('log', 'Historial', 'Últimos movimientos', ((estado.log || []).map(l => `<div class="linea">${esc(l.texto)}<div class="mu">${new Date(l.t).toLocaleString('es-ES', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })}</div></div>`).join('') || '<p class="mu">Todavía no hay movimientos.</p>') + ((estado.log || []).length ? '<div class="botones"><button data-a="borrarlog">Borrar historial</button></div>' : '')) +
-    sec('avisos', 'Avisos por WhatsApp', 'Mensaje ya escrito', `<p class="mu">${esc(texto)}</p><div class="botones"><a class="boton pri" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(texto)}">Avisar del turno</a><a class="boton" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(resumen)}">Enviar turnos libres</a></div>`) +
-    sec('excel', 'Importar cuadrante', 'Desde el Excel 7x7', `<p class="mu">Elige el archivo .xlsx. Sustituye las casillas de los días que traiga; los turnos asignados en la app se mantienen. No se guardan los motivos de baja.</p><input type="file" id="excel" accept=".xlsx">`) +
-    sec('copia', 'Copia de seguridad', 'Guardar todos los datos en un archivo', `<p class="mu">Incluye turnos, puntos, cuadrante, avisos y motivos. Tiene datos de los compañeros: guárdalo en el Drive oficial.</p><button class="pri" data-a="copia">Descargar copia</button>`) +
-    sec('ajustes', 'Reparto y pruebas', 'Plazos y reinicio', `<div class="botones"><button data-a="primero">Empezar por el primero</button>${EN_LINEA ? '' : '<button data-a="reiniciar">Reiniciar demo</button>'}</div>`);
+      <form id="orden"><label class="campo ancho"><span>Quién elige ahora</span><select name="agente">${ordenar(estado.puntos, estado.detalle).map(a => `<option ${a === (leToca() || ordenar(estado.puntos, estado.detalle)[estado.turno]) ? 'selected' : ''}>${a}</option>`).join('')}</select></label><button class="ancho">Dar el turno de elegir</button></form>${toca ? `<div class="linea"><p class="mu">Ahora elige <b>${toca}</b>. Tiene 24 horas.</p><div class="botones"><button data-a="saltar">Saltar el turno de ${toca}</button></div></div>` : ''}${estado.volver ? `<p class="mu">Después seguirá ${estado.volver}.</p>` : ''}`;
+    // Conceptos añadidos
+    const todos = [...MANDOS, ...AGENTES].flatMap(a => Object.entries(dato('conceptos')?.[clave(a)] || {}).map(([id, c]) => ({ ...c, id, a }))).sort((x, y) => y.fecha.localeCompare(x.fecha)).slice(0, 30);
+    const conceptos = `<form id="concepto"><label class="campo"><span>Funcionario</span><select name="quien">${[...AGENTES, ...MANDOS].map(a => `<option>${a}</option>`).join('')}</select></label><label class="campo"><span>Fecha</span><input type="date" name="fecha" value="${hoy}" required></label>
+      <label class="campo ancho"><span>Tipo</span><select name="concepto"><option value="">Otro (escribir)</option>${Object.entries(CONCEPTOS).map(([k, [t, v]]) => `<option value="${k}">${t} · ${num2(v)} €</option>`).join('')}</select></label>
+      <label class="campo ancho"><span>Concepto</span><input name="texto" maxlength="60" required></label><label class="campo ancho"><span>Importe en euros</span><input name="importe" inputmode="decimal" required></label><button class="pri ancho">Añadir concepto</button></form>`
+      + todos.map(c => `<div class="fila linea"><div><b>${c.a}</b> · ${esc(c.texto)}<div class="mu">${esc(dia(c.fecha))} · ${num2(+c.importe)} €</div></div><button data-a="quitarconcepto" data-id="${esc(c.id)}" data-quien="${clave(c.a)}" data-texto="${esc(c.a + ' · ' + c.texto)}" aria-label="Quitar">✕</button></div>`).join('');
+    // Precios
+    const t = dato('tarifas') || {}, pr = { A:t.A, ...(dato('precios') || {}) };
+    const num = (k, v, rot) => `<label><span>${rot}</span><input name="${k}" inputmode="decimal" value="${v > 0 || v === 0 ? num2(v) : ''}"></label>`;
+    const precios = `<label class="campo ancho"><span>Cargar archivo de precios (opcional)</span><input type="file" id="archivoprecios" accept=".json"></label><form id="precios">${Object.entries(CATEGORIAS).map(([c, n]) => `<div class="cat">${n}</div>${['Diurno laboral', 'Diurno festivo / Nocturno laboral', 'Nocturno festivo'].map((tipo, i) => `<div class="precio"><em>${tipo}</em>${num(`${c}h${i}`, pr[c]?.h?.[i], '€/hora')}${num(`${c}t${i}`, pr[c]?.t?.[i], '€/turno 8 h')}</div>`).join('')}`).join('')}
+      <div class="cat">Días especiales</div><div class="precio">${num('esp', t.esp ?? 200, 'Gratificación €')}${num('esp2431', t.esp2431 ?? 200, 'Noches 24 y 31 dic €')}</div>
+      <label class="checks"><span><input type="checkbox" name="vispera" ${t.vispera ? 'checked' : ''}> La noche del viernes y las vísperas cuentan como festivas</span></label>
+      <label class="campo ancho"><span>Festivos (año-mes-día, además de sábados y domingos)</span><textarea name="festivos" rows="4">${esc(t.festivos || FESTIVOS)}</textarea></label><button class="pri ancho">Guardar precios</button></form>`;
+    return control
+      + `<div class="box tira">${cifra(libres().length, 'Libres', 'libres')}${cifra(vigentes().filter(([, o]) => o.agente).length, 'Cubiertos', 'cubiertos')}${cifra(toca || '—', 'Elige')}${cifra(fuera, 'Ausentes', 'ausentes')}</div>${panel}`
+      + apuntar
+      + `<h6>OFERTAR UN TURNO</h6><div class="box pad"><form id="nueva"><input type="date" name="fecha" required><select name="turno">${Object.entries(TURNOS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><label class="campo ancho"><span>Motivo (solo lo ves tú)</span><input name="motivo" maxlength="80" placeholder="Fiestas, control…"></label><button class="pri ancho">Publicar turno</button></form></div>`
+      + '<h6>TURNOS Y PUNTOS</h6>' + caja(plegable('lista', 'list', 'Turnos publicados', `${vigentes().length} en total`, publicados)
+        + plegable('adjudicar', 'user', 'Adjudicar turno y orden', 'Dar un turno o decidir quién elige', adj)
+        + plegable('finales', 'star', 'Puntos finales del mes', 'Total de cada agente', seccionFinales())
+        + plegable('log', 'clk', 'Historial', 'Últimos movimientos', ((estado.log || []).map(l => `<div class="linea">${esc(l.texto)}<div class="mu">${new Date(l.t).toLocaleString('es-ES', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })}</div></div>`).join('') || '<p class="mu">Todavía no hay movimientos.</p>') + ((estado.log || []).length ? '<div class="botones"><button data-a="borrarlog">Borrar historial</button></div>' : '')))
+      + '<h6>IMPORTES</h6>' + caja(plegable('conceptos', 'mas', 'Añadir concepto', 'Citación, motocicleta, jefatura…', conceptos)
+        + plegable('precios', 'euro', 'Precios', t.A ? 'Puestos' : 'Sin poner: los informes salen sin importes', precios))
+      + '<h6>HERRAMIENTAS</h6>' + caja(plegable('avisos', 'msg', 'Avisos por WhatsApp', 'Mensaje ya escrito', `<p class="mu">${esc(texto)}</p><div class="botones"><a class="boton pri" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(texto)}">Avisar del turno</a><a class="boton" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(resumen)}">Enviar turnos libres</a></div>`)
+        + plegable('excel', 'up', 'Importar cuadrante', 'Desde el Excel 7x7', `<p class="mu">Elige el archivo .xlsx. Sustituye las casillas de los días que traiga; los turnos asignados en la app se mantienen. No se guardan los motivos de baja.</p><input type="file" id="excel" accept=".xlsx">`)
+        + plegable('copia', 'dl', 'Copia de seguridad', 'Guardar los datos en un archivo', `<p class="mu">Incluye turnos, puntos, cuadrante, avisos, motivos, precios y conceptos. Tiene datos de los compañeros: guárdalo en el Drive oficial.</p><button class="pri" data-a="copia">Descargar copia</button>`)
+        + plegable('ajustes', 'set', 'Reparto y pruebas', 'Plazos y reinicio', `<div class="botones"><button data-a="primero">Empezar por el primero</button>${EN_LINEA ? '' : '<button data-a="reiniciar">Reiniciar demo</button>'}</div>`));
   }
 };
 
@@ -573,8 +633,8 @@ function seccionFinales() {
 }
 function miHistorial() {
   const filas = mesesGuardados().filter(k => estado.historico[k][yo] !== undefined).map(k =>
-    `<div class="card fila"><div><b>${nombreMes(k)}</b><div class="mu">${periodo(k)} · ${ordenMes(estado.historico[k]).indexOf(yo) + 1}º de la bolsa</div></div><b>${num2(estado.historico[k][yo])}</b></div>`).join('');
-  return `<h3>Mi historial</h3>${filas || '<div class="card"><p class="mu">Todavía no hay meses guardados.</p></div>'}`;
+    fila('clk', nombreMes(k), `${periodo(k)} · ${ordenMes(estado.historico[k]).indexOf(yo) + 1}º de la bolsa`, `<b class="pts">${num2(estado.historico[k][yo])}</b>`)).join('');
+  return `<h6>MI HISTORIAL</h6>${caja(filas || '<div class="r"><p class="mu">Todavía no hay meses guardados.</p></div>')}`;
 }
 
 // Puntos escritos directamente, sin desglose. Solo cambia los agentes cuyo total se ha modificado
@@ -614,7 +674,18 @@ function misExtras(a) {
     ...Object.keys(estado.cambios || {}).filter(k => k.startsWith(a + '_')).map(k => k.slice(a.length + 1))]);
   return [...fechas].sort().reverse().flatMap(fecha => [...casilla(a, fecha).x].reverse().map(l => ({ fecha, turno:'T' + l })));
 }
-const hechosDe = (a, prefijo) => misExtras(a).filter(t => t.fecha < iso(new Date()) && t.fecha.startsWith(prefijo));
+// Realizado = día pasado y en rojo en el cuadrante, que se lee del Drive oficial
+const enCuadrante = (a, fecha, turno) => (estado.cambios?.[a + '_' + fecha]?.x || '').includes(turno[1]);
+const hechosDe = (a, prefijo) => Object.entries(estado.cambios || {}).filter(([k]) => k.startsWith(a + '_' + prefijo))
+  .flatMap(([k, m]) => { const fecha = k.slice(a.length + 1); return fecha < iso(new Date()) ? [...(m.x || '')].reverse().map(l => ({ fecha, turno:'T' + l })) : []; })
+  .sort((x, y) => y.fecha.localeCompare(x.fecha));
+// Turnos elegidos en la app, ya pasados, que el cuadrante no tiene: no se cuentan y se avisa
+const descuadres = () => lista().filter(([, o]) => o.agente && o.fecha < iso(new Date()) && !enCuadrante(o.agente, o.fecha, o.turno) && (gestor() || o.agente === yo));
+function avisoDescuadre() {
+  const l = descuadres();
+  if (!l.length) return '';
+  return `<div class="card aviso"><b>${l.length} ${l.length === 1 ? 'turno elegido no consta' : 'turnos elegidos no constan'} en el cuadrante oficial</b><p class="mu">No se cuentan en los resúmenes. ${gestor() ? 'Si se hizo, apúntalo en el Drive; si no, quítalo con la ✕.' : 'Si lo hiciste, avisa al inspector.'}</p>${l.map(([id, o]) => `<div class="fila linea"><div><b>${esc(o.agente)}</b> · ${TURNOS[o.turno]}<div class="mu">${esc(dia(o.fecha))}</div></div>${gestor() ? `<button data-a="quitarhecho" data-id="${esc(id)}" aria-label="Quitar del registro">✕</button>` : ''}</div>`).join('')}</div>`;
+}
 // Para el inspector: los de todos, con agente, motivo y la oferta de la que salió
 const TODOS = () => [...MANDOS, ...AGENTES];
 const hechosTodos = prefijo => TODOS().flatMap(a => hechosDe(a, prefijo).map(t => {
@@ -635,265 +706,184 @@ async function entregar(nombre, datos, tipo) {
   const e = Object.assign(document.createElement('a'), { href:URL.createObjectURL(f), download:nombre });
   document.body.append(e); e.click(); e.remove();
 }
-// PDF sin librerías, para que funcione sin conexión
-const logo = new Image(); logo.src = 'escudo.png';
-const medida = document.createElement('canvas').getContext('2d');
-const ancho = (t, s, negrita) => { medida.font = `${negrita ? 'bold ' : ''}${s * 10}px Helvetica, Arial, sans-serif`; return medida.measureText(t).width / 10; };
-const AZUL = '.08 .13 .24', ORO = '.79 .64 .15', CREMA = '.94 .89 .74', GRIS = '.35 .35 .35', CLARO = '.956 .965 .98', RAYA = '.87 .89 .93';
-function escudoJPG() {
-  if (!logo.complete || !logo.naturalWidth) return '';
-  const c = document.createElement('canvas'); c.width = 200; c.height = Math.round(200 * logo.naturalHeight / logo.naturalWidth);
-  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(logo, 0, 0, c.width, c.height);
-  return { datos:atob(c.toDataURL('image/jpeg', .92).split(',')[1]), w:c.width, h:c.height };
+// ---------- Importes ----------
+// Precios 2026 y siguientes: los escribe el inspector en la app, no están en el código
+const FESTIVOS = '2026-12-06 2026-12-08 2026-12-25 2027-01-01 2027-01-06 2027-03-19 2027-03-26 2027-03-29 2027-05-01 2027-09-28 2027-09-29 2027-10-09 2027-10-12 2027-11-01 2027-12-06 2027-12-08 2027-12-25 2028-01-01';
+const CATEGORIAS = { A:'Agente', O:'Oficial', J:'Inspector' };
+// Reglamento de servicios extraordinarios, art. 7
+const CONCEPTOS = { cj1:['Citación judicial (partido judicial)', 111.85], cj2:['Citación judicial (provincia)', 128.95], cj3:['Citación judicial (fuera de la provincia)', 139.71], moto:['Servicio de motocicleta', 12.90], jef:['Jefatura de servicio', 21.26] };
+const precioDe = a => a[0] === 'A' ? dato('tarifas')?.A : dato('precios')?.[a[0]];
+const TIPOS = ['Diurno laboral', 'Festivo / noct. lab.', 'Nocturno festivo'];
+function festivo(f) {
+  const lista = dato('tarifas')?.festivos || FESTIVOS;
+  return !(new Date(f + 'T12:00').getDay() % 6) || lista.includes(f);
 }
-// Página A4 (595 x 842). Las coordenadas «y» se miden desde arriba
-function documento() {
-  const hojas = [], img = escudoJPG();
-  const limpio = t => [...String(t)].map(c => c.charCodeAt(0) < 256 ? c : '-').join('').replace(/[\\()]/g, '\\$&');
-  const d = {
-    y:0,
-    caja(x, y, w, h, color) { hojas.at(-1).push(`${color} rg ${x} ${842 - y - h} ${w} ${h} re f`); },
-    texto(t, x, y, s = 10, { negrita, color = AZUL, alin } = {}) {
-      const dx = alin ? ancho(t, s, negrita) / (alin === 'centro' ? 2 : 1) : 0;
-      hojas.at(-1).push(`BT /${negrita ? 'F2' : 'F1'} ${s} Tf ${color} rg ${(x - dx).toFixed(1)} ${842 - y} Td (${limpio(t)}) Tj ET`);
-    },
-    hoja(titulo, periodo) {
-      hojas.push([]);
-      if (img) { const h = 52 * img.h / img.w; hojas.at(-1).push(`q 52 0 0 ${h.toFixed(1)} 42 ${(842 - 36 - h).toFixed(1)} cm /Im1 Do Q`); }
-      d.texto('POLICÍA LOCAL DE SAN MIGUEL DE SALINAS', 104, 58, 12.5, { negrita:true });
-      d.texto('Ayuntamiento de San Miguel de Salinas (Alicante)', 104, 73, 9, { color:GRIS });
-      d.texto('Bolsa de servicios', 553, 58, 9, { color:GRIS, alin:'der' });
-      d.texto('extraordinarios', 553, 70, 9, { color:GRIS, alin:'der' });
-      d.caja(42, 96, 511, 2.2, AZUL);
-      d.texto(titulo, 42, 124, 14, { negrita:true });
-      d.texto(periodo, 42, 140, 10, { color:GRIS });
-      d.y = 156;
-    },
-    bytes(nota) {
-      hojas.forEach((h, i) => {
-        h.push(`${RAYA} rg 42 40 511 .8 re f`);
-        h.push(`BT /F1 7.5 Tf ${GRIS} rg 42 28 Td (${limpio(nota)}) Tj ET`, `BT /F1 7.5 Tf ${GRIS} rg 505 28 Td (${limpio(`Página ${i + 1} de ${hojas.length}`)}) Tj ET`);
-      });
-      const base = img ? 6 : 5;
-      const obj = ['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Count ${hojas.length}/Kids[${hojas.map((_, i) => `${base + i * 2} 0 R`).join(' ')}]>>`,
-        '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>'];
-      if (img) obj.push(`<</Type/XObject/Subtype/Image/Width ${img.w}/Height ${img.h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${img.datos.length}>>\nstream\n${img.datos}\nendstream`);
-      hojas.forEach((h, i) => {
-        const t = h.join('\n');
-        obj.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>${img ? '/XObject<</Im1 5 0 R>>' : ''}>>/Contents ${base + 1 + i * 2} 0 R>>`, `<</Length ${t.length}>>\nstream\n${t}\nendstream`);
-      });
-      let pdf = '%PDF-1.4\n';
-      const pos = obj.map((o, i) => { const p = pdf.length; pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; return p; });
-      const x = pdf.length;
-      pdf += `xref\n0 ${obj.length + 1}\n0000000000 65535 f \n${pos.map(p => String(p).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<</Size ${obj.length + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`;
-      return Uint8Array.from(pdf, c => c.charCodeAt(0));
-    }
-  };
-  return d;
+function tipoDia(t) {
+  if (t.turno !== 'TN') return festivo(t.fecha) ? 1 : 0;
+  const d = new Date(t.fecha + 'T12:00'); d.setDate(d.getDate() + 1);
+  // «vispera»: art. 14 del acuerdo general (la noche anterior a un sábado o festivo ya cuenta como festiva)
+  return festivo(t.fecha) || (dato('tarifas')?.vispera && festivo(iso(d))) ? 2 : 1;
 }
-// Lo mismo para el PDF y el Excel: tabla por funcionario (inspector) o por mes (agente)
-const nombreGrupo = n => !gestor() ? n : (MANDOS.includes(n) ? 'Mando ' : 'Agente ') + n;
-function datosInforme(l) {
-  const jefe = gestor(), esp = l.filter(esEspecial).length;
-  const cifras = x => [cuantos(x, 'TM'), cuantos(x, 'TT'), cuantos(x, 'TN'), ...(esp ? [x.filter(esEspecial).length] : []), x.length];
-  const grupos = jefe ? TODOS().map(a => [a, l.filter(t => t.agente === a)])
-    : [...new Set(l.map(t => t.fecha.slice(0, 7)))].map(m => [nomMes(m), l.filter(t => t.fecha.startsWith(m))]);
-  const cols = [jefe ? 'Funcionario' : 'Mes', 'Mañana', 'Tarde', 'Noche', ...(esp ? ['Especiales'] : []), 'Total'];
-  const tabla = [];
-  if (jefe) [['mandos', MANDOS], ['agentes', AGENTES]].forEach(([nombre, lista]) => {
-    grupos.filter(([n]) => lista.includes(n)).forEach(([n, x]) => tabla.push({ celdas:[n, ...cifras(x)] }));
-    tabla.push({ celdas:[`Total ${nombre}`, ...cifras(l.filter(t => lista.includes(t.agente)))], suma:true });
-  });
-  else grupos.forEach(([n, x]) => tabla.push({ celdas:[n, ...cifras(x)] }));
-  tabla.push({ celdas:['TOTAL', ...cifras(l)], suma:true });
-  const kpis = [[l.length, 'TURNOS REALIZADOS'], [cuantos(l, 'TM'), 'DE MAÑANA'], [cuantos(l, 'TT'), 'DE TARDE'], [cuantos(l, 'TN'), 'DE NOCHE']];
-  return { jefe, esp, cols, tabla, kpis, detalle:grupos.filter(([, x]) => x.length),
-    titulo:'SERVICIOS EXTRAORDINARIOS REALIZADOS', tituloTabla:jefe ? 'RESUMEN POR FUNCIONARIO' : 'RESUMEN POR MES',
-    tituloDetalle:jefe ? 'DETALLE POR FUNCIONARIO' : 'DETALLE POR MES',
-    nota:`Resumen ${jefe ? 'interno' : 'personal'}, sin valor de certificado · Generado el ${new Date().toLocaleDateString('es-ES')}`,
-    aviso:esp ? '* Servicio de especial consideración (art. 4.3 del Reglamento de servicios extraordinarios).' : '' };
+function valorar(t, a) {
+  const p = precioDe(a), i = tipoDia(t);
+  const especial = esEspecial(t) ? +(dato('tarifas')?.[t.turno === 'TN' && ['12-24', '12-31'].includes(t.fecha.slice(5)) ? 'esp2431' : 'esp'] ?? 0) : 0;
+  return { i, hora:+(p?.h?.[i] ?? 0), precio:+(p?.t?.[i] ?? 0), especial };
 }
-function informePDF(l, periodo, titulo) {
-  const d = datosInforme(l), { jefe, esp, cols } = d, doc = documento(), sub = `${titulo} · ${jefe ? 'Todos los funcionarios' : 'Agente ' + yo}`;
-  doc.hoja('SERVICIOS EXTRAORDINARIOS REALIZADOS', sub);
-  d.kpis.forEach(([n, t], i) => {
-    const x = 42 + i * 130;
-    doc.caja(x, doc.y, 121, 3, ORO); doc.caja(x, doc.y + 3, 121, 40, CLARO);
-    doc.texto(String(n), x + 9, doc.y + 25, 17, { negrita:true }); doc.texto(t, x + 9, doc.y + 37, 7.5, { color:GRIS });
-  });
-  doc.y += 64;
-  const w1 = 100, wr = (511 - w1) / (cols.length - 1);
-  const linea = (celdas, fondo, negrita, color) => {
-    if (doc.y > 770) doc.hoja('RESUMEN', sub);
-    if (fondo) doc.caja(42, doc.y, 511, 19, fondo);
-    celdas.forEach((c, i) => doc.texto(String(c), 42 + (i ? w1 + wr * (i - 1) + wr / 2 : w1 / 2), doc.y + 13, 9.5, { negrita:negrita || i === 0 || i === cols.length - 1, color, alin:'centro' }));
-    doc.y += 19;
-    doc.caja(42, doc.y, 511, .6, RAYA);
-  };
-  doc.texto(d.tituloTabla, 42, doc.y, 10, { negrita:true }); doc.y += 8;
-  linea(cols, AZUL, true, '1 1 1');
-  d.tabla.forEach((f, i) => linea(f.celdas, f.suma ? CREMA : i % 2 ? '' : CLARO, f.suma));
-  // Detalle en dos columnas
-  let col = 0, y = 0;
-  const nueva = () => { doc.hoja(d.tituloDetalle, sub); col = 0; y = doc.y; };
-  const sitio = alto => { if (y + alto <= 785) return false; if (col) nueva(); else { col = 1; y = doc.y; } return true; };
-  const corta = (t, max, s) => { while (ancho(t, s) > max) t = t.slice(0, -2) + '…'; return t.replace('…', '...'); };
-  if (l.length) nueva();
-  d.detalle.forEach(([nombre, x]) => {
-    const cabeza = sigue => {
-      const x0 = 42 + col * 263;
-      doc.caja(x0, y, 248, 18, CREMA); doc.caja(x0, y, 3, 18, AZUL);
-      doc.texto(nombreGrupo(nombre) + (sigue ? ' (sigue)' : ''), x0 + 9, y + 12.5, 9.5, { negrita:true });
-      doc.texto(`${x.length} ${plural(x.length)}`, x0 + 241, y + 12.5, 9.5, { negrita:true, alin:'der' });
-      y += 18;
+const conceptosDe = (a, prefijo) => Object.values(dato('conceptos')?.[clave(a)] || {}).filter(c => c.fecha.startsWith(prefijo)).sort((x, y) => x.fecha.localeCompare(y.fecha));
+const suma = l => Math.round(l.reduce((s, v) => s + v, 0) * 100) / 100;
+const fechaCorta = f => `${f.slice(8)}/${f.slice(5, 7)} ${mayus(new Date(f + 'T12:00').toLocaleDateString('es-ES', { weekday:'short' }).replace('.', ''))}`;
+
+// El informe: con importes si el inspector ya ha puesto los precios; si no, solo turnos y horas
+function modelo(prefijo, titulo) {
+  const jefe = gestor(), valor = !!dato('tarifas')?.A;
+  const gente = (jefe ? TODOS() : [yo]).map(a => {
+    const turnos = hechosDe(a, prefijo).reverse().map(t => {
+      const id = lista().find(([, o]) => o.agente === a && o.fecha === t.fecha && o.turno === t.turno)?.[0];
+      return { ...t, ...valorar(t, a), motivo:jefe && id ? motivoDe(id) || '' : '' };
+    });
+    const conceptos = conceptosDe(a, prefijo);
+    return { a, turnos, conceptos, importe:suma(turnos.map(t => t.precio)), especial:suma(turnos.map(t => t.especial)), otros:suma(conceptos.map(c => +c.importe)) };
+  }).filter(g => g.turnos.length || g.conceptos.length);
+  gente.forEach(g => g.total = suma([g.importe, g.especial, g.otros]));
+  const partes = [], nombre = a => `${a[0] === 'A' ? 'Agente' : a[0] === 'O' ? 'Oficial' : 'Inspector'} ${a}`;
+  const col = (t, u, eur) => ({ t, u, eur });
+  const h1 = jefe ? (valor ? 'VALORACIÓN DE SERVICIOS EXTRAORDINARIOS' : 'SERVICIOS EXTRAORDINARIOS REALIZADOS') : `MIS SERVICIOS EXTRAORDINARIOS · ${yo}`;
+  partes.push({ h1, sub:titulo, hoja:'Resumen' });
+  if (valor) {
+    const cats = (jefe ? ['A', 'O', 'J'] : ['A']).filter(c => precioDe(c + '-'));
+    partes.push({ h2:'PRECIOS APLICADOS (€/hora · turno de 8 h)' }, { cols:[col('Categoría', 4), col('Diurno laboral', 4), col('Diur. festivo / Noct. laboral', 4), col('Nocturno festivo', 4)],
+      filas:cats.map(c => { const p = precioDe(c + '-'); return { c:[CATEGORIAS[c], ...[0, 1, 2].map(i => `${INF.dinero(p.h[i])} · ${INF.dinero(p.t[i])}`)] }; }) });
+  }
+  if (jefe) {
+    const cifras = l => {
+      const t = l.flatMap(g => g.turnos);
+      return valor ? [...[0, 1, 2].map(i => t.filter(x => x.i === i).length), t.length * 8, suma(l.map(g => g.importe)), suma(l.map(g => g.especial + g.otros)), suma(l.map(g => g.total))]
+        : [cuantos(t, 'TM'), cuantos(t, 'TT'), cuantos(t, 'TN'), t.filter(esEspecial).length, t.length];
     };
-    sitio(48); cabeza();
-    x.forEach((t, i) => {
-      const alto = t.motivo ? 26 : 15;
-      if (sitio(alto)) cabeza(true);
-      const x0 = 42 + col * 263, f = new Date(t.fecha + 'T12:00');
-      if (i % 2) doc.caja(x0, y, 248, alto, CLARO);
-      doc.texto(t.fecha.split('-').reverse().join('/'), x0 + 9, y + 10.5, 8.5);
-      doc.texto(mayus(f.toLocaleDateString('es-ES', { weekday:'long' })), x0 + 88, y + 10.5, 8.5);
-      doc.texto(TURNOS[t.turno] + (esEspecial(t) ? ' *' : ''), x0 + 172, y + 10.5, 8.5);
-      if (t.motivo) doc.texto(corta('Motivo: ' + t.motivo, 232, 7.5), x0 + 9, y + 21, 7.5, { color:GRIS });
-      y += alto;
-      doc.caja(x0, y, 248, .5, RAYA);
+    const filas = [];
+    [['mandos', MANDOS], ['agentes', AGENTES]].forEach(([n, grupo]) => {
+      const l = gente.filter(g => grupo.includes(g.a));
+      if (l.length) filas.push(...l.map(g => ({ c:[g.a, ...cifras([g])] })), { c:[`Total ${n}`, ...cifras(l)], suma:true });
     });
-    y += 11;
-  });
-  if (esp) doc.texto(d.aviso, 42, 794, 7.5, { color:GRIS });
-  return doc.bytes(d.nota);
-}
-// Excel (.xlsx) con el mismo diseño que el PDF, también sin librerías
-const CRC = [...Array(256)].map((_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
-function comprimido(archivos) { // zip sin compresión
-  const utf = t => new TextEncoder().encode(t), n2 = v => [v & 255, v >> 8 & 255], n4 = v => [...n2(v & 65535), ...n2(v >>> 16)];
-  const partes = [], indice = []; let pos = 0;
-  archivos.forEach(([nombre, cont]) => {
-    const n = utf(nombre), dat = typeof cont === 'string' ? utf(cont) : cont;
-    let c = 0xffffffff; for (const b of dat) c = CRC[(c ^ b) & 255] ^ (c >>> 8); c = (c ^ 0xffffffff) >>> 0;
-    const comun = [...n2(20), ...n2(0x800), ...n2(0), ...n4(0x00210000), ...n4(c), ...n4(dat.length), ...n4(dat.length), ...n2(n.length), ...n2(0)];
-    partes.push(new Uint8Array([...n4(0x04034b50), ...comun]), n, dat);
-    indice.push(new Uint8Array([...n4(0x02014b50), ...n2(20), ...comun, ...n2(0), ...n2(0), ...n2(0), ...n4(0), ...n4(pos)]), n);
-    pos += 30 + n.length + dat.length;
-  });
-  const largo = indice.reduce((s, x) => s + x.length, 0);
-  const fin = new Uint8Array([...n4(0x06054b50), ...n4(0), ...n2(archivos.length), ...n2(archivos.length), ...n4(largo), ...n4(pos), ...n2(0)]);
-  const todo = [...partes, ...indice, fin], out = new Uint8Array(todo.reduce((s, x) => s + x.length, 0));
-  todo.reduce((p, x) => (out.set(x, p), p + x.length), 0);
-  return out;
-}
-const xml = t => String(t).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const CAB = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
-const NS = 'http://schemas.openxmlformats.org/', REL = NS + 'officeDocument/2006/relationships';
-// Estilos de celda: [letra, relleno, borde, alineación]
-const ESTILOS = { normal:[0,0,0,''], membrete:[2,0,0,''], gris:[3,0,0,''], raya:[0,0,2,''], titulo:[2,0,0,''], seccion:[1,0,0,''],
-  cifra:[5,4,3,'center'], rotulo:[3,4,0,'center'], th:[4,2,0,'center'], td:[0,0,1,'center'], tdb:[1,0,1,'center'], tdc:[0,4,1,'center'], tdcb:[1,4,1,'center'],
-  suma:[1,3,1,'center'], grupo:[1,3,0,'left'], grupod:[1,3,0,'right'], fila:[0,0,1,'left'], filac:[0,4,1,'left'], motivo:[3,0,1,'left'] };
-function estilos() {
-  const letra = (s, color, b) => `<font>${b ? '<b/>' : ''}<sz val="${s}"/><color rgb="FF${color}"/><name val="Arial"/><family val="2"/></font>`;
-  const fondo = c => `<fill><patternFill patternType="solid"><fgColor rgb="FF${c}"/><bgColor indexed="64"/></patternFill></fill>`;
-  const lado = (l, est, c) => `<${l} style="${est}"><color rgb="FF${c}"/></${l}>`;
-  return `${CAB}<styleSheet xmlns="${NS}spreadsheetml/2006/main"><fonts count="6">${letra(10, '14213D')}${letra(10, '14213D', true)}${letra(13, '14213D', true)}${letra(9, '595959')}${letra(10, 'FFFFFF', true)}${letra(18, '14213D', true)}</fonts>`
-    + `<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fondo('14213D')}${fondo('F0E3BD')}${fondo('F4F6FA')}</fills>`
-    + `<borders count="4"><border/><border>${lado('bottom', 'thin', 'DDE2EC')}</border><border>${lado('bottom', 'medium', '14213D')}</border><border>${lado('top', 'thick', 'C9A227')}</border></borders>`
-    + `<cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="${Object.keys(ESTILOS).length}">${Object.values(ESTILOS).map(([f, r, b, a]) => `<xf numFmtId="0" fontId="${f}" fillId="${r}" borderId="${b}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"${a ? ` horizontal="${a}"` : ''}/></xf>`).join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
-}
-// Una hoja: se rellena por filas y columnas (empiezan en 1) y lleva el membrete con el escudo
-function hojaXL(anchos, titulo, periodo) {
-  const filas = [], uniones = [], letraCol = c => 'ABCDEFGH'[c - 1];
-  const h = {
-    pon(f, c, v, estilo = 'normal', hasta = c) {
-      for (let i = c; i <= hasta; i++) (filas[f] ||= [])[i] = { v:i === c ? v : '', estilo };
-      if (hasta > c) uniones.push(`${letraCol(c)}${f}:${letraCol(hasta)}${f}`);
-    },
-    xml(nota, conLogo) {
-      const celda = (x, f, c) => {
-        const ref = `r="${letraCol(c)}${f}" s="${Object.keys(ESTILOS).indexOf(x.estilo)}"`;
-        return typeof x.v === 'number' ? `<c ${ref}><v>${x.v}</v></c>` : x.v === '' ? `<c ${ref}/>` : `<c ${ref} t="inlineStr"><is><t xml:space="preserve">${xml(x.v)}</t></is></c>`;
-      };
-      const datos = filas.map((fila, f) => fila ? `<row r="${f}" ht="${f === h.alta ? 30 : 16}" customHeight="1">${fila.map((x, c) => x ? celda(x, f, c) : '').join('')}</row>` : '').join('');
-      return `${CAB}<worksheet xmlns="${NS}spreadsheetml/2006/main" xmlns:r="${REL}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews><sheetFormatPr defaultRowHeight="16"/>`
-        + `<cols>${anchos.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${datos}</sheetData>`
-        + (uniones.length ? `<mergeCells count="${uniones.length}">${uniones.map(u => `<mergeCell ref="${u}"/>`).join('')}</mergeCells>` : '')
-        + `<printOptions horizontalCentered="1"/><pageMargins left="0.5" right="0.5" top="0.5" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>`
-        + `<headerFooter><oddFooter>&amp;L&amp;8${xml(nota)}&amp;R&amp;8Página &amp;P de &amp;N</oddFooter></headerFooter>${conLogo ? '<drawing r:id="rId1"/>' : ''}</worksheet>`;
+    filas.push({ c:['TOTAL', ...cifras(gente)], suma:true });
+    partes.push({ h2:'RESUMEN POR FUNCIONARIO' }, { cols:valor
+      ? [col('Funcionario', 3), col('Lab.', 1), col('Fest.', 1), col('N.fest.', 1), col('Horas', 2), col('Turnos €', 3, true), col('Esp.+otros €', 2, true), col('Total €', 3, true)]
+      : [col('Funcionario', 4), col('Mañana', 2), col('Tarde', 2), col('Noche', 2), col('Especiales', 3), col('Total', 3)], filas });
+    if (valor) partes.push({ total:['IMPORTE TOTAL BRUTO', suma(gente.map(g => g.total))] }, { firmas:['El Inspector Jefe', 'Conforme'] });
+  }
+  gente.forEach((g, n) => {
+    if (jefe) partes.push(n ? { h1:nombre(g.a).toUpperCase(), sub:titulo } : { h1:nombre(g.a).toUpperCase(), sub:titulo, hoja:'Detalle', salto:true });
+    if (g.turnos.length) {
+      const filas = g.turnos.flatMap(t => [{ c:valor
+        ? [fechaCorta(t.fecha), TURNOS[t.turno] + (esEspecial(t) ? ' *' : ''), TIPOS[t.i], 8, t.hora, t.precio, t.especial || '-', suma([t.precio, t.especial])]
+        : [fechaCorta(t.fecha), TURNOS[t.turno] + (esEspecial(t) ? ' *' : ''), HORAS[t.turno], 8] }, ...(t.motivo ? [{ nota:'Motivo: ' + t.motivo }] : [])]);
+      filas.push({ c:valor ? ['Subtotal', '', '', g.turnos.length * 8, '', g.importe, g.especial, suma([g.importe, g.especial])] : ['Total', `${g.turnos.length} ${plural(g.turnos.length)}`, '', g.turnos.length * 8], suma:true });
+      partes.push({ h2:'TURNOS EXTRAORDINARIOS' }, { cols:valor
+        ? [col('Fecha', 2), col('Turno', 2), col('Tipo', 3), col('Horas', 1), col('€/hora', 2, true), col('Turno €', 2, true), col('Especial €', 2, true), col('Total €', 2, true)]
+        : [col('Fecha', 4), col('Turno', 4), col('Horario', 4), col('Horas', 4)], filas });
     }
-  };
-  const n = anchos.length;
-  h.pon(1, 2, 'POLICÍA LOCAL DE SAN MIGUEL DE SALINAS', 'membrete');
-  h.pon(2, 2, 'Ayuntamiento de San Miguel de Salinas (Alicante)', 'gris');
-  h.pon(3, 2, 'Bolsa de servicios extraordinarios', 'gris');
-  for (let c = 1; c <= n; c++) h.pon(4, c, '', 'raya');
-  h.pon(6, 1, titulo, 'titulo');
-  h.pon(7, 1, periodo, 'gris');
-  return h;
+    const esp = g.turnos.filter(esEspecial);
+    if (valor && esp.length) partes.push({ h2:'DÍAS DE ESPECIAL CONSIDERACIÓN' }, { cols:[col('Fecha', 3), col('Turno', 3), col('Turno 8 h €', 3, true), col('Gratificación €', 4, true), col('Suma €', 3, true)],
+      filas:esp.map(t => ({ c:[fechaCorta(t.fecha), TURNOS[t.turno], t.precio, t.especial, suma([t.precio, t.especial])] })) });
+    if (g.conceptos.length) partes.push({ h2:'OTROS CONCEPTOS' }, { cols:[col('Fecha', 3), col('Concepto', 9), col('Importe €', 4, true)], filas:g.conceptos.map(c => ({ c:[fechaCorta(c.fecha), c.texto, +c.importe] })) });
+    if (valor) partes.push({ total:[`TOTAL BRUTO ${jefe ? g.a : ''}`.trim(), g.total] });
+  });
+  const hayEsp = gente.some(g => g.turnos.some(esEspecial));
+  const pie = `${jefe ? 'Documento interno' : 'Resumen personal orientativo, sin valor de certificado'}${valor ? ' · Importes brutos' : ''}${hayEsp ? ' · * Especial consideración' : ''} · Generado el ${new Date().toLocaleDateString('es-ES')}`;
+  return { partes, pie, vacio:!gente.length };
 }
-function informeXLSX(l, titulo) {
-  const d = datosInforme(l), sub = `${titulo} · ${d.jefe ? 'Todos los funcionarios' : 'Agente ' + yo}`, img = escudoJPG();
-  const n = d.cols.length, res = hojaXL([24, ...Array(n - 1).fill(n > 5 ? 13 : 16)], d.titulo, sub);
-  d.kpis.forEach(([num, t], i) => { res.pon(9, i + 1, num, 'cifra'); res.pon(10, i + 1, t, 'rotulo'); });
-  res.alta = 9;
-  res.pon(12, 1, d.tituloTabla, 'seccion');
-  d.cols.forEach((c, i) => res.pon(13, i + 1, c, 'th'));
-  d.tabla.forEach((f, j) => f.celdas.forEach((v, i) => {
-    const fuerte = i === 0 || i === n - 1;
-    res.pon(14 + j, i + 1, v, f.suma ? 'suma' : j % 2 ? (fuerte ? 'tdb' : 'td') : (fuerte ? 'tdcb' : 'tdc'));
-  }));
-  const det = hojaXL([14, 14, 14, 3, 14, 14, 14], d.tituloDetalle, sub);
-  const total = d.detalle.reduce((s, [, x]) => s + x.length + x.filter(t => t.motivo).length + 2, 0);
-  let col = 1, f = 9, fin = 9;
-  d.detalle.forEach(([nombre, x]) => {
-    if (col === 1 && f - 9 >= total / 2) { col = 5; f = 9; }
-    det.pon(f, col, nombreGrupo(nombre), 'grupo', col + 1); det.pon(f, col + 2, `${x.length} ${plural(x.length)}`, 'grupod'); f++;
-    x.forEach((t, i) => {
-      const estilo = i % 2 ? 'filac' : 'fila', dt = new Date(t.fecha + 'T12:00');
-      [t.fecha.split('-').reverse().join('/'), mayus(dt.toLocaleDateString('es-ES', { weekday:'long' })), TURNOS[t.turno] + (esEspecial(t) ? ' *' : '')].forEach((v, k) => det.pon(f, col + k, v, estilo));
-      f++;
-      if (t.motivo) det.pon(f++, col, 'Motivo: ' + t.motivo, 'motivo', col + 2);
+function informe(formato, prefijo) {
+  const titulo = prefijo.length === 4 ? `Año ${prefijo}` : nomMes(prefijo);
+  const m = modelo(prefijo, titulo);
+  if (m.vacio) return alert('No hay turnos ni conceptos en ese periodo.');
+  const nombre = `Extras ${gestor() ? 'todos' : yo} ${prefijo}`;
+  const [ext, hacer, tipo] = formato === 'word' ? ['docx', INF.docx, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']
+    : formato === 'excel' ? ['xlsx', INF.xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'] : ['pdf', INF.pdf, 'application/pdf'];
+  entregar(`${nombre}.${ext}`, hacer(m.partes, m.pie), tipo);
+}
+
+// ---------- Precios (solo el inspector) ----------
+function guardarPrecios(form, f) {
+  const n = k => Number(String(f[k] || '').replace(',', '.'));
+  const cat = c => ({ h:[0, 1, 2].map(i => n(`${c}h${i}`)), t:[0, 1, 2].map(i => n(`${c}t${i}`)) });
+  const cats = { A:cat('A'), O:cat('O'), J:cat('J') };
+  const mal = Object.entries(cats).filter(([, p]) => [...p.h, ...p.t].some(v => !(v > 0))).map(([c]) => CATEGORIAS[c]);
+  if (mal.length || !(n('esp') >= 0) || !(n('esp2431') >= 0)) return alert(`Revisa los precios de ${mal.join(', ') || 'los días especiales'}: faltan cifras.`);
+  document.activeElement.blur(); delete form.dataset.sucio;
+  ponerDato('tarifas', { A:cats.A, esp:n('esp'), esp2431:n('esp2431'), vispera:!!f.vispera, festivos:(f.festivos.match(/\d{4}-\d\d-\d\d/g) || []).join(' ') });
+  ponerDato('privado/precios', { O:cats.O, J:cats.J });
+  alert('Precios guardados.');
+}
+// Rellena el formulario desde el archivo de precios; no guarda hasta pulsar el botón
+async function cargarPrecios(input) {
+  const archivo = input.files[0], form = $('#precios');
+  input.value = '';
+  if (!archivo) return;
+  try {
+    const p = JSON.parse(await archivo.text());
+    ['A', 'O', 'J'].forEach(c => [0, 1, 2].forEach(i => { form.elements[`${c}h${i}`].value = num2(p[c].h[i]); form.elements[`${c}t${i}`].value = num2(p[c].t[i]); }));
+    form.dataset.sucio = 1;
+    alert('Precios cargados. Revísalos y pulsa «Guardar precios».');
+  } catch { alert('Ese archivo no es el de precios.'); }
+}
+
+// ---------- Comprobar cuadrante ----------
+function desfases(prefijo) {
+  const drive = dato('drive') || {}, de = k => { const m = k || {}; return [m.c || 'L', m.c2 || '', m.x || ''].join('|'); };
+  const ver = k => { const [c, c2, x] = de(k).split('|'); return (c === 'L' ? 'libre' : c + c2) + (x ? ` + extra ${x}` : ''); };
+  const dentro = k => k.split('_')[1].startsWith(prefijo);
+  // Solo los meses que han llegado del Drive
+  const meses = new Set(Object.keys(drive).map(k => k.split('_')[1].slice(0, 7)));
+  const claves = [...new Set([...Object.keys(drive), ...Object.keys(estado.cambios || {})])].filter(k => dentro(k) && meses.has(k.split('_')[1].slice(0, 7))).sort();
+  const distintos = claves.filter(k => de(drive[k]) !== de(estado.cambios?.[k]))
+    .map(k => { const [a, f] = k.split('_'); return [`${a} · ${dia(f)}`, `Drive: ${ver(drive[k])} · App: ${ver(estado.cambios?.[k])}`]; });
+  const elegidos = lista().filter(([, o]) => AGENTES.includes(o.agente) && o.fecha.startsWith(prefijo) && meses.has(o.fecha.slice(0, 7)));
+  const faltan = elegidos.filter(([, o]) => !(drive[o.agente + '_' + o.fecha]?.x || '').includes(o.turno[1]))
+    .map(([, o]) => [`${o.agente} · ${TURNOS[o.turno]} · ${dia(o.fecha)}`, 'Elegido en la app, no está en el Drive']);
+  const sobran = Object.keys(drive).filter(k => dentro(k) && AGENTES.includes(k.split('_')[0])).sort().flatMap(k => {
+    const [a, f] = k.split('_');
+    return [...(drive[k].x || '')].filter(l => !elegidos.some(([, o]) => o.agente === a && o.fecha === f && o.turno === 'T' + l)).map(l => {
+      const otro = elegidos.find(([, o]) => o.fecha === f && o.turno === 'T' + l && !(drive[o.agente + '_' + f]?.x || '').includes(l))?.[1].agente;
+      return [`${a} · ${TURNOS['T' + l]} · ${dia(f)}`, otro ? `Lo eligió ${otro} en la app` : 'Está en el Drive y nadie lo eligió en la app'];
     });
-    f++; fin = Math.max(fin, f);
   });
-  if (d.aviso) det.pon(fin, 1, d.aviso, 'gris');
-  const hojas = [['Resumen', res], ...(d.detalle.length ? [['Detalle', det]] : [])];
-  const tipo = 'application/vnd.openxmlformats-officedocument.';
-  const rels = lista => `${CAB}<Relationships xmlns="${NS}package/2006/relationships">${lista.map(([t, destino], i) => `<Relationship Id="rId${i + 1}" Type="${REL}/${t}" Target="${destino}"/>`).join('')}</Relationships>`;
-  const alto = img ? Math.round(58 * img.h / img.w) : 0;
-  const dibujo = `${CAB}<xdr:wsDr xmlns:xdr="${NS}drawingml/2006/spreadsheetDrawing" xmlns:a="${NS}drawingml/2006/main" xmlns:r="${REL}"><xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>${12 * 9525}</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="${58 * 9525}" cy="${alto * 9525}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="1" name="Escudo"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>`;
-  const archivos = [
-    ['[Content_Types].xml', `${CAB}<Types xmlns="${NS}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpeg" ContentType="image/jpeg"/><Override PartName="/xl/workbook.xml" ContentType="${tipo}spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${tipo}spreadsheetml.styles+xml"/>${hojas.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="${tipo}spreadsheetml.worksheet+xml"/>${img ? `<Override PartName="/xl/drawings/drawing${i + 1}.xml" ContentType="${tipo}drawing+xml"/>` : ''}`).join('')}</Types>`],
-    ['_rels/.rels', rels([['officeDocument', 'xl/workbook.xml']])],
-    ['xl/workbook.xml', `${CAB}<workbook xmlns="${NS}spreadsheetml/2006/main" xmlns:r="${REL}"><sheets>${hojas.map(([nombre], i) => `<sheet name="${nombre}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`],
-    ['xl/_rels/workbook.xml.rels', rels([...hojas.map((_, i) => ['worksheet', `worksheets/sheet${i + 1}.xml`]), ['styles', 'styles.xml']])],
-    ['xl/styles.xml', estilos()]
-  ];
-  hojas.forEach(([, h], i) => {
-    archivos.push([`xl/worksheets/sheet${i + 1}.xml`, h.xml(d.nota, !!img)]);
-    if (img) archivos.push([`xl/worksheets/_rels/sheet${i + 1}.xml.rels`, rels([['drawing', `../drawings/drawing${i + 1}.xml`]])],
-      [`xl/drawings/drawing${i + 1}.xml`, dibujo], [`xl/drawings/_rels/drawing${i + 1}.xml.rels`, rels([['image', '../media/escudo.jpeg']])]);
-  });
-  if (img) archivos.push(['xl/media/escudo.jpeg', Uint8Array.from(img.datos, c => c.charCodeAt(0))]);
-  return comprimido(archivos);
+  return { meses, grupos:[['CUADRANTES DISTINTOS', 'distinto', distintos], ['FALTA EN EL DRIVE', 'falta', faltan], ['DE MÁS EN EL DRIVE', 'sobra', sobran]] };
 }
-function informe(formato, periodo) {
-  const l = (gestor() ? hechosTodos(periodo) : hechosDe(yo, periodo)).reverse();
-  const titulo = periodo.length === 4 ? `Año ${periodo}` : nomMes(periodo), nombre = `Extras ${gestor() ? 'todos' : yo} ${periodo}`;
-  if (formato === 'excel') return entregar(nombre + '.xlsx', informeXLSX(l, titulo), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  entregar(nombre + '.pdf', informePDF(l, periodo, titulo), 'application/pdf');
+function ventana(html) {
+  const h = $('#hoja');
+  h.innerHTML = `<form method="dialog">${html}</form>`;
+  h.onclick = ev => { if (ev.target === h || ev.target.closest('[data-h="cerrar"]')) h.close(); };
+  h.open || h.showModal();
 }
-const HORAS = { TM:'05:50 a 14:10', TT:'13:50 a 22:10', TN:'21:50 a 06:10' }; // Acuerdo, art. 4.1
+function comprobar(prefijo) {
+  const { meses, grupos } = desfases(prefijo), titulo = prefijo.length === 4 ? `Año ${prefijo}` : nomMes(prefijo);
+  const hay = [...meses].some(m => m.startsWith(prefijo));
+  const total = grupos.reduce((s, [, , l]) => s + l.length, 0);
+  const cuerpo = !hay ? `<p><b>No hay datos del Drive de ${esc(titulo.toLowerCase())}</b></p><p class="mu">Hace falta el script nuevo en la hoja. Se envían los meses desde el anterior al actual en adelante.</p>`
+    : !total ? `<p><b class="ok">✓ Sin desfases</b></p><p class="mu">${esc(titulo)}: el Drive y la app coinciden.</p>`
+    : `<p><b>${total} ${total === 1 ? 'desfase encontrado' : 'desfases encontrados'}</b></p><p class="mu">${esc(titulo)}. Revísalos antes de sacar los informes.</p>`
+      + grupos.filter(([, , l]) => l.length).map(([n, c, l]) => `<div class="desf ${c}">${n} (${l.length})</div>${l.map(([a, b]) => `<div class="linea"><b>${esc(a)}</b><div class="mu">${esc(b)}</div></div>`).join('')}`).join('');
+  ventana(`${cuerpo}<div class="botones"><button type="button" class="pri" data-h="cerrar">Revisado</button></div>`);
+}
+function elegirMes() {
+  const meses = [...new Set(Object.keys(dato('drive') || {}).map(k => k.split('_')[1].slice(0, 7)))].sort(), hoy = iso(new Date()).slice(0, 7);
+  if (!meses.length) return comprobar(hoy);
+  ventana(`<p><b>¿Qué mes quieres comprobar?</b></p><select id="mescomprobar">${meses.map(m => `<option value="${m}" ${m === hoy ? 'selected' : ''}>${nomMes(m)}</option>`).join('')}</select>
+    <div class="botones"><button type="button" data-h="cerrar">Cancelar</button><button type="button" class="pri" id="vermescomprobar">Comprobar</button></div>`);
+  $('#vermescomprobar').onclick = () => comprobar($('#mescomprobar').value);
+}
+const HORAS = { TM:'06:00 a 14:00', TT:'14:00 a 22:00', TN:'22:00 a 06:00' }; // turnos extra: 8 horas
 const cuantos = (l, k) => l.filter(t => t.turno === k).length;
 const plural = n => n === 1 ? 'turno' : 'turnos';
 const barra = l => `<div class="barra3">${['TM','TT','TN'].filter(k => cuantos(l, k)).map(k => `<i class="${k}" style="flex:${cuantos(l, k)}"></i>`).join('')}</div>`;
 const tres = l => `<div class="tres">${['TM','TT','TN'].map(k => `<div><b>${cuantos(l, k)}</b><span class="mu"><i class="punto ${k}"></i>${TURNOS[k]}</span></div>`).join('')}</div>`;
 const desplegable = (id, clase, cabeza, html) => `<details class="${clase}" data-sec="${id}" ${abiertas.has(id) ? 'open' : ''}><summary>${cabeza}</summary>${html}</details>`;
-const botones = p => `<div class="botones"><button class="pri" data-a="pdf" data-p="${p}">Informe PDF</button><button data-a="excel" data-p="${p}">Excel</button></div>`;
+const botones = p => `<div class="botones formatos"><button class="pri" data-a="pdf" data-p="${p}">PDF</button><button data-a="word" data-p="${p}">Word</button><button data-a="excel" data-p="${p}">Excel</button></div>`;
 function ficha(t) {
   const d = new Date(t.fecha + 'T12:00'), mes = d.toLocaleDateString('es-ES', { month:'short' }).replace('.', '');
   const pie = [HORAS[t.turno], esEspecial(t) ? '★ Especial' : ''].filter(Boolean).join(' · ');
-  const nota = gestor() ? (t.motivo ? `Motivo: ${t.motivo}` : t.id ? '' : 'Apuntado en el cuadrante') : '';
-  return `<div class="dia"><div class="cal"><b>${d.getDate()}</b><small>${mes}</small></div><div class="crece"><b>${mayus(d.toLocaleDateString('es-ES', { weekday:'long' }))}</b><div class="mu">${pie}</div>${nota ? `<div class="mu">${esc(nota)}</div>` : ''}</div><span class="chip ${t.turno}">${TURNOS[t.turno]}</span>${gestor() && t.id ? `<button data-a="quitarhecho" data-id="${esc(t.id)}" aria-label="Quitar del registro">✕</button>` : ''}</div>`;
+  const nota = gestor() && t.motivo ? `Motivo: ${t.motivo}` : '';
+  return `<div class="dia"><div class="cal"><b>${d.getDate()}</b><small>${mes}</small></div><div class="crece"><b>${mayus(d.toLocaleDateString('es-ES', { weekday:'long' }))}</b><div class="mu">${pie}</div>${nota ? `<div class="mu">${esc(nota)}</div>` : ''}</div><span class="chip ${t.turno}">${TURNOS[t.turno]}</span></div>`;
 }
 function porAgentes(l, mes) {
   const max = Math.max(...TODOS().map(a => l.filter(t => t.agente === a).length), 1);
@@ -920,6 +910,7 @@ function vistaHechos() {
   return `${anios.length > 1 ? `<label class="campo"><span>Año</span><select name="anio">${anios.map(y => `<option ${y === anio ? 'selected' : ''}>${y}</option>`).join('')}</select></label>` : ''}
     <div class="card heroe"><div class="fila"><div><div class="mu">${jefe ? '' : yo + ' · '}${nombreHoy.toUpperCase()}</div><b class="grande">${delMes.length}</b><div class="mu">${plural(delMes.length)} ${delMes.length === 1 ? 'realizado' : 'realizados'}</div></div>${lado}</div>${barra(delMes)}${tres(delMes)}</div>
     ${sinHacer ? `<p class="mu">Adjudicados y aún sin realizar: ${sinHacer}.</p>` : ''}
+    ${avisoDescuadre()}
     <div class="card"><div class="fila"><b>${jefe ? 'Año' : 'Tu año'} ${anio}</b><b class="oro">${delAnio.length} ${plural(delAnio.length)}</b></div>
       <div class="meses">${porMes.map((n, i) => `<div title="${n}"><span>${n || ''}</span><i class="${n ? 'hay' : ''}" style="height:${n ? Math.max(8, n / tope * 56) : 3}px"></i>${'EFMAMJJASOND'[i]}</div>`).join('')}</div>${delAnio.length ? botones(anio) : ''}</div>
     <h3>${jefe ? 'Por funcionario · ' : ''}${mesSolo}</h3>
@@ -929,8 +920,21 @@ function vistaHechos() {
       return desplegable('mes' + m, 'card', `<b>${nomMes(m)}</b><span class="mu">${resumen(l)}</span>`, (jefe ? porAgentes(l, m) : l.map(ficha).join('')) + botones(m)); }).join('')}`;
 }
 
+// ---------- Piezas del diseño ----------
+const ICONOS = { cal:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>', chk:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>', list:'<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
+  user:'<circle cx="10" cy="8" r="4"/><path d="M3 21c0-4 3-6 7-6 1.5 0 3 .3 4 1M15 18l2 2 4-4"/>', star:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>', clk:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  msg:'<path d="M21 12a8.5 8.5 0 0 1-12.5 7.5L3 21l1.5-5A8.5 8.5 0 1 1 21 12z"/>', up:'<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', dl:'<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
+  set:'<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>', euro:'<path d="M18 6a7 7 0 1 0 0 12M4 10h9M4 14h8"/>', mas:'<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>', doc:'<path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h7"/>' };
+const ico = k => `<i class="ico"><svg viewBox="0 0 24 24">${ICONOS[k]}</svg></i>`;
+const caja = html => `<div class="box">${html}</div>`;
+const fila = (i, t, sub, der = '') => `<div class="r">${ico(i)}<div class="t"><b>${t}</b><small>${sub}</small></div>${der}</div>`;
+const plegable = (id, i, t, sub, html) => `<details class="fold" data-sec="${id}" ${abiertas.has(id) ? 'open' : ''}><summary class="r">${ico(i)}<div class="t"><b>${t}</b><small>${sub}</small></div><span class="go">›</span></summary><div class="cont">${html}</div></details>`;
+const plazo = () => estado.desde ? new Date(estado.desde + 864e5).toLocaleString('es-ES', { weekday:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }) : '';
+
 function pintar() {
   if (!estado) return;
+  // El móvil del inspector apunta si está parada, para saber qué aviso mostrar
+  if (EN_LINEA && gestor() && 'caches' in window) caches.open('avisos-rol').then(c => c.put('./parada', new Response(estado.parada ? '1' : '')));
   $('#yo').hidden = EN_LINEA;
   // No repintar mientras alguien está rellenando un formulario
   const escribiendo = document.activeElement?.matches?.('#vista input, #vista select, #vista textarea') || (vista === 'gestion' && $('#finales')?.dataset.sucio);
@@ -941,9 +945,9 @@ function pintar() {
   if (!escribiendo) $('#vista').innerHTML = vistas[vista]();
   if (caja && $('.tabla')) { $('.tabla').scrollLeft = x; $('.tabla').scrollTop = y; }
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('activo', b.dataset.v === vista));
-  const clave = leToca() + '|' + libres().length + '|' + estado.turno;
-  if (leToca() === yo && clave !== ultimoAvisado) notificar('Te toca elegir turno', `Quedan ${libres().length} servicios libres`);
-  ultimoAvisado = clave;
+  const clave_ = leToca() + '|' + libres().length + '|' + estado.turno;
+  if (!estado.parada && leToca() === yo && clave_ !== ultimoAvisado) notificar('Te toca elegir turno', `Quedan ${libres().length} servicios libres`);
+  ultimoAvisado = clave_;
 }
 
 $('#yo').innerHTML = AGENTES.map(a => `<option ${a === yo ? 'selected' : ''}>${a}</option>`).join('') + Object.entries(JEFES).map(([v, t]) => `<option value="${v}" ${yo === v ? 'selected' : ''}>${t}</option>`).join('');
@@ -1020,9 +1024,13 @@ $('#vista').onclick = async e => {
   if (!t) return;
   const { a, id } = t.dataset;
   if (a === 'detalle') { desplegado = desplegado === t.dataset.k ? '' : t.dataset.k; return pintar(); }
+  if (a === 'parar' && gestor()) return confirmar('¿Parar la elección de turnos?', 'Nadie podrá elegir hasta que pulses Inicio.', () => guardar(est => { est.parada = Date.now(); anota(est, 'Elección de turnos parada'); }), '■ Parar', 'rojo');
+  if (a === 'reanudar' && gestor()) return confirmar('¿Reanudar la elección?', leToca() ? `Le vuelve a tocar a ${leToca()}, con 24 horas completas.` : 'No hay turnos pendientes de elegir.', () => guardar(est => { est.parada = 0; est.desde = Date.now(); anota(est, 'Elección de turnos reanudada'); }), '▶ Reanudar', 'verde');
+  if (a === 'comprobar' && gestor()) return t.dataset.p === 'anio' ? comprobar(String(new Date().getFullYear())) : elegirMes();
+  if (a === 'quitarconcepto' && gestor()) return confirmar('¿Quitar este concepto?', t.dataset.texto, () => ponerDato(`conceptos/${t.dataset.quien}/${id}`, null));
   if (a === 'sub') { subturnos = t.dataset.sub; return pintar(); }
-  if (a === 'pdf' || a === 'excel') return informe(a, t.dataset.p);
-  if (a === 'copia' && gestor()) return entregar(`Copia bolsa ${iso(new Date())}.json`, JSON.stringify({ ...estado, motivos:EN_LINEA ? motivos : estado.motivos }, null, 1), 'application/json');
+  if (a === 'pdf' || a === 'word' || a === 'excel') return informe(a, t.dataset.p);
+  if (a === 'copia' && gestor()) return entregar(`Copia bolsa ${iso(new Date())}.json`, JSON.stringify({ ...estado, motivos:EN_LINEA ? motivos : estado.motivos, ...(EN_LINEA ? extra : {}) }, null, 1), 'application/json');
   if (a === 'quitarhecho' && gestor()) {
     const o = estado.ofertas?.[id];
     if (o) confirmar('¿Quitar este turno del registro?', `${o.agente} · ${TURNOS[o.turno]} · ${dia(o.fecha)}. Solo si no llegó a hacerse.`, () => guardar(est => {
@@ -1110,6 +1118,12 @@ $('#vista').onchange = async e => {
     e.target.form.elements.agente.innerHTML = opcionesAgente(estado.ofertas?.[paraAdjudicar]);
     return;
   }
+  if (e.target.name === 'concepto' && e.target.closest('#concepto')) {
+    const c = CONCEPTOS[e.target.value], f = e.target.form.elements;
+    f.texto.value = c ? c[0] : ''; f.importe.value = c?.[1] ?? '';
+    return;
+  }
+  if (e.target.id === 'archivoprecios') return cargarPrecios(e.target);
   if (e.target.id !== 'excel' || !gestor()) return;
   const archivo = e.target.files[0];
   e.target.value = '';
@@ -1132,6 +1146,7 @@ $('#vista').onsubmit = e => {
   const form = e.target, f = Object.fromEntries(new FormData(form));
   // Puntos finales: si hay un dato mal, no se borra lo escrito
   if (form.id === 'finales') return guardarFinales(form, f);
+  if (form.id === 'precios') return guardarPrecios(form, f);
   document.activeElement.blur();
   delete form.dataset.sucio;
   form.reset();
@@ -1149,6 +1164,11 @@ $('#vista').onsubmit = e => {
     confirmar(`¿Adjudicar a ${f.agente}?`, `Turno de ${TURNOS[o.turno].toLowerCase()} · ${dia(o.fecha)}${sinDescanso ? `. Atención: ${f.agente} no tendría descanso entre turnos. Acepta solo si el jefe lo ha autorizado expresamente.` : ''}`, () => adjudicar(f.libre, f.agente, !!sinDescanso));
   }
   if (form.id === 'orden') darTurno(f.agente);
+  if (form.id === 'concepto') {
+    const importe = Number(String(f.importe).replace(',', '.'));
+    if (!f.texto.trim() || !(importe > 0)) return alert('Escribe el concepto y un importe mayor que cero.');
+    ponerDato(`conceptos/${clave(f.quien)}/c${Date.now()}`, { fecha:f.fecha, texto:f.texto.trim(), importe });
+  }
   if (form.id === 'doc') {
     const nombre = f.nombre.trim(), url = f.url.trim();
     if (!nombre || !esDrive(url)) return alert('Pega un enlace de Google Drive (empieza por https://drive.google.com).');
