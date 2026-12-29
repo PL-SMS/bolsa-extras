@@ -11,7 +11,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '4.2';
+const VERSION = '4.4';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -86,6 +86,7 @@ const MOTIVOS = { ND:'no estás disponible', V:'estás de vacaciones', AP:'tiene
 function descanso(e, a, o) {
   const vecino = dias => { const d = new Date(o.fecha + 'T12:00'); d.setDate(d.getDate() + dias); return casilla(a, iso(d), e); };
   const trabaja = (k, letras) => [k.c, k.c2, ...k.x].some(c => letras.includes(c));
+  if (o.turno === 'TN' && trabaja(vecino(0), ['M','MT','OF']) && trabaja(vecino(-1), ['N'])) return 'esa mañana sales de noche y no habría descanso';
   if (o.turno === 'TN' && trabaja(vecino(1), ['M','MT','OF'])) return 'trabajas de mañana al día siguiente y no habría descanso';
   if (o.turno === 'TM' && trabaja(vecino(-1), ['N'])) return 'trabajas la noche anterior y no habría descanso';
   return '';
@@ -476,7 +477,7 @@ const vistas = {
     <h3>Ayuda</h3>${sec('ayuda', 'Cómo funciona', 'Turnos, puntos y avisos', lineas([
       ['Quién elige', 'Primero quien tiene más puntos. A igualdad, el número de agente más bajo.'],
       ['Cuando te toca', 'Pulsa «Me lo quedo» y Aceptar, o «Renuncio esta vez» para que pase al siguiente. Tienes 24 horas para elegir. Si no contestas, el inspector puede saltar tu turno.'],
-      ['Turno bloqueado', 'No se puede coger si estás ausente, si ya trabajas ese turno si ya doblas ese día o si no hay descanso (noche seguida de mañana). Esto último solo lo puede saltar el inspector con autorización del jefe.'],
+      ['Turno bloqueado', 'No se puede coger si estás ausente, si ya trabajas ese turno si ya doblas ese día o si no hay descanso (noche seguida de mañana). Mañana y noche del mismo día sí se puede, si no sales de noche esa mañana. El descanso solo lo puede saltar el inspector con autorización del jefe.'],
       ['Cuadrante', 'Los agentes solo lo consultan. Los turnos extra salen en rojo.'],
       ['Avisos', 'Actívalos en esta pantalla, en cada móvil. Al cerrar sesión dejan de llegar.']]))}
     ${sec('datos', 'Protección de datos', 'Qué se guarda y quién lo ve', '<p class="mu">Borrador pendiente de revisión por el Ayuntamiento.</p>' + lineas([
