@@ -11,7 +11,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '4.5';
+const VERSION = '4.7';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -73,6 +73,12 @@ const ordenar = (puntos, det) => [...AGENTES].sort((a, b) => puntos[b] - puntos[
   || (det?.[b]?.b2 || 0) - (det?.[a]?.b2 || 0) || (det?.[b]?.b1 || 0) - (det?.[a]?.b1 || 0) || (det?.[b]?.anios || 0) - (det?.[a]?.anios || 0));
 function anota(e, texto) { e.log = [{ t:Date.now(), texto }, ...(e.log || [])].slice(0, 30); }
 const abiertas = new Set();
+// Motivos de cada turno: en una rama aparte que solo puede leer el inspector
+let motivos = {};
+const motivoDe = id => EN_LINEA ? motivos[id] : estado.motivos?.[id];
+const porque = id => gestor() && motivoDe(id) ? `<div class="mu">Motivo: ${esc(motivoDe(id))}</div>` : '';
+const guardarMotivo = (id, texto) => EN_LINEA ? escribirMotivo(id, texto) : guardar(e => { (e.motivos ||= {})[id] = texto; });
+let escribirMotivo = () => {};
 const POS = { TM:1, TT:2, TN:3 };
 const lista = () => Object.entries(estado.ofertas || {}).sort((a, b) => a[1].fecha.localeCompare(b[1].fecha) || POS[a[1].turno] - POS[b[1].turno]);
 const pasado = o => EN_LINEA && o.fecha < iso(new Date());
@@ -136,7 +142,9 @@ async function conectar() {
     const app = initializeApp(firebaseConfig);
     const base_ = db.getDatabase(app), auth = au.getAuth(app);
     const raiz = db.ref(base_, 'bolsa'), reparto = db.ref(base_, 'bolsa/reparto');
-    let dejar = null;
+    let dejar = null, dejarMotivos = null;
+    escribirMotivo = (id, texto) => db.set(db.ref(base_, 'privado/motivos/' + id), texto)
+      .catch(() => alert('El turno se ha publicado, pero el motivo no se ha guardado. Falta actualizar las reglas en Firebase.'));
     const fallo = () => alert('No se ha podido guardar. Revisa la conexión y tus permisos.');
     // Este móvil se apunta a los avisos del usuario que ha entrado, y se borra al salir
     let suscripcion = '';
@@ -174,7 +182,7 @@ async function conectar() {
     };
     cambiarClave = clave => au.updatePassword(auth.currentUser, clave);
     au.onAuthStateChanged(auth, async user => {
-      dejar?.(); dejar = null;
+      dejar?.(); dejar = null; dejarMotivos?.(); dejarMotivos = null; motivos = {};
       if (!user) { $('#modo').textContent = 'Sin sesión'; return pantallaAcceso((c, p) => au.signInWithEmailAndPassword(auth, c, p)); }
       const n = user.email.split('@')[0];
       yo = n === 'gestor' || n === 'inspector' ? n.toUpperCase() : 'A-' + n.slice(1);
@@ -185,6 +193,7 @@ async function conectar() {
       } catch (err) { console.error(err); }
       dejar = db.onValue(raiz, s => { estado = completar(s.val()); pintar(); },
         () => { $('#modo').textContent = 'Sin permiso: revisa las reglas'; });
+      if (gestor()) dejarMotivos = db.onValue(db.ref(base_, 'privado/motivos'), s => { motivos = s.val() || {}; if (estado) pintar(); }, () => {});
       $('#modo').textContent = 'Online · sincronizado';
       if ('Notification' in window && Notification.permission === 'granted') activarAvisos();
     });
@@ -414,7 +423,7 @@ const vistas = {
   },
   turnos() {
     const toca = leToca();
-    const pestanas = `<div class="subp">${[['pend', 'Pendientes'], ['hechos', 'Hechos']].map(([k, n]) => `<button data-a="sub" data-sub="${k}" class="${subturnos === k ? 'activo' : ''}" aria-pressed="${subturnos === k}">${n}</button>`).join('')}</div>`;
+    const pestanas = `<div class="subp">${[['pend', 'Pendientes'], ['hechos', 'Realizados']].map(([k, n]) => `<button data-a="sub" data-sub="${k}" class="${subturnos === k ? 'activo' : ''}" aria-pressed="${subturnos === k}">${n}</button>`).join('')}</div>`;
     if (subturnos === 'hechos') return pestanas + turnosHechos();
     let h = pestanas;
     h += toca === yo
@@ -509,8 +518,8 @@ const vistas = {
     const resumen = `Turnos libres:\n${libres().map(([, o]) => `- ${dia(o.fecha)}, ${TURNOS[o.turno].toLowerCase()}`).join('\n') || 'ninguno'}`;
     const num = (k, t) => `<label class="campo"><span>${t}</span><input type="number" name="${k}" min="0" step="1" inputmode="numeric" placeholder="0"></label>`;
     return tarjetaPendientes() + `<div class="datos">${dato(libres().length, 'Turnos libres', 'libres')}${dato(vigentes().filter(([, o]) => o.agente).length, 'Cubiertos', 'cubiertos')}${dato(toca || '—', 'Elige ahora')}${dato(fuera, 'Ausentes hoy', 'ausentes')}</div>${panel}` +
-    `<div class="card"><b>Ofertar un turno</b><form id="nueva"><input type="date" name="fecha" required><select name="turno">${Object.entries(TURNOS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><button class="pri">Publicar</button></form></div>` +
-    sec('lista', 'Turnos publicados', `${vigentes().length} en total`, vigentes().map(([id, o]) => `<div class="fila linea"><div>${esc(dia(o.fecha))}<div class="mu">${TURNOS[o.turno]} · ${o.agente || 'libre'}</div>${especial(o)}</div><div>${o.agente ? `<button data-a="soltar" data-id="${esc(id)}">Liberar</button> ` : ''}<button data-a="borrar" data-id="${esc(id)}" aria-label="Borrar turno">Borrar</button></div></div>`).join('') || '<p class="mu">No hay turnos.</p>') +
+    `<div class="card"><b>Ofertar un turno</b><form id="nueva"><input type="date" name="fecha" required><select name="turno">${Object.entries(TURNOS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><label class="campo ancho"><span>Motivo (solo lo ves tú)</span><input name="motivo" maxlength="80" placeholder="Fiestas, control…"></label><button class="pri">Publicar</button></form></div>` +
+    sec('lista', 'Turnos publicados', `${vigentes().length} en total`, vigentes().map(([id, o]) => `<div class="fila linea"><div>${esc(dia(o.fecha))}<div class="mu">${TURNOS[o.turno]} · ${o.agente || 'libre'}</div>${especial(o)}${porque(id)}</div><div>${o.agente ? `<button data-a="soltar" data-id="${esc(id)}">Liberar</button> ` : ''}<button data-a="borrar" data-id="${esc(id)}" aria-label="Borrar turno">Borrar</button></div></div>`).join('') || '<p class="mu">No hay turnos.</p>') +
     sec('adjudicar', 'Adjudicar turno y orden', 'Dar un turno o decidir quién elige', `<form id="adjudicar"><label class="campo ancho"><span>Turno libre</span><select name="libre" required>${libres().map(([id, o]) => `<option value="${esc(id)}" ${id === paraAdjudicar ? 'selected' : ''}>${esc(dia(o.fecha))} · ${TURNOS[o.turno]}</option>`).join('') || '<option value="">No hay turnos libres</option>'}</select></label>
       <label class="campo ancho"><span>Para</span><select name="agente" required>${opcionesAgente(estado.ofertas?.[paraAdjudicar] || libres()[0]?.[1])}</select></label><button class="pri ancho">Adjudicar</button></form>
       <form id="orden"><label class="campo ancho"><span>Quién elige ahora</span><select name="agente">${ordenar(estado.puntos, estado.detalle).map(a => `<option ${a === (leToca() || ordenar(estado.puntos, estado.detalle)[estado.turno]) ? 'selected' : ''}>${a}</option>`).join('')}</select></label><button class="ancho">Dar el turno de elegir</button></form>${toca ? `<div class="linea"><p class="mu">Ahora elige <b>${toca}</b>. Tiene 24 horas.</p><div class="botones"><button data-a="saltar">Saltar el turno de ${toca}</button></div></div>` : ''}${estado.volver ? `<p class="mu">Después seguirá ${esc(estado.volver)}.</p>` : ''}`) +
@@ -518,6 +527,7 @@ const vistas = {
     sec('log', 'Historial', 'Últimos movimientos', ((estado.log || []).map(l => `<div class="linea">${esc(l.texto)}<div class="mu">${new Date(l.t).toLocaleString('es-ES', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })}</div></div>`).join('') || '<p class="mu">Todavía no hay movimientos.</p>') + ((estado.log || []).length ? '<div class="botones"><button data-a="borrarlog">Borrar historial</button></div>' : '')) +
     sec('avisos', 'Avisos por WhatsApp', 'Mensaje ya escrito', `<p class="mu">${esc(texto)}</p><div class="botones"><a class="boton pri" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(texto)}">Avisar del turno</a><a class="boton" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(resumen)}">Enviar turnos libres</a></div>`) +
     sec('excel', 'Importar cuadrante', 'Desde el Excel 7x7', `<p class="mu">Elige el archivo .xlsx. Sustituye las casillas de los días que traiga; los turnos asignados en la app se mantienen. No se guardan los motivos de baja.</p><input type="file" id="excel" accept=".xlsx">`) +
+    sec('copia', 'Copia de seguridad', 'Guardar todos los datos en un archivo', `<p class="mu">Incluye turnos, puntos, cuadrante, avisos y motivos. Tiene datos de los compañeros: guárdalo en el Drive oficial.</p><button class="pri" data-a="copia">Descargar copia</button>`) +
     sec('ajustes', 'Reparto y pruebas', 'Plazos y reinicio', `<div class="botones"><button data-a="primero">Empezar por el primero</button>${EN_LINEA ? '' : '<button data-a="reiniciar">Reiniciar demo</button>'}</div>`);
   }
 };
@@ -591,16 +601,85 @@ async function guardarFinales(form, f) {
 // Recuadro de Gestión que está desplegado
 let desplegado = '';
 
-// Subpestaña «Hechos»: turnos extra asignados cuya fecha ya pasó, del más reciente al más antiguo
-let subturnos = 'pend';
+// Subpestaña «Realizados»: turnos extra asignados cuya fecha ya pasó, del más reciente al más antiguo
+let subturnos = 'pend', anioSel = '';
+
+// ---------- Mis turnos extra: los elegidos en Turnos y los que el inspector apunta en el cuadrante ----------
+const mayus = t => t[0].toUpperCase() + t.slice(1);
+const nomMes = m => mayus(new Date(m + '-15T12:00').toLocaleDateString('es-ES', { month:'long', year:'numeric' }));
+function misExtras(a) {
+  const fechas = new Set([...Object.values(estado.ofertas || {}).filter(o => o.agente === a).map(o => o.fecha),
+    ...Object.keys(estado.cambios || {}).filter(k => k.startsWith(a + '_')).map(k => k.slice(a.length + 1))]);
+  return [...fechas].sort().reverse().flatMap(fecha => [...casilla(a, fecha).x].reverse().map(l => ({ fecha, turno:'T' + l })));
+}
+const hechosDe = (a, prefijo) => misExtras(a).filter(t => t.fecha < iso(new Date()) && t.fecha.startsWith(prefijo));
+const esEspecial = t => !!ESPECIALES[t.fecha.slice(5)]?.includes(t.turno);
+function resumen(l) {
+  const n = k => l.filter(t => t.turno === k).length, e = l.filter(esEspecial).length;
+  return `${l.length} ${l.length === 1 ? 'turno' : 'turnos'}: ${n('TM')} de mañana, ${n('TT')} de tarde, ${n('TN')} de noche${e ? `. ${e} de especial consideración` : ''}`;
+}
+function misHechos() {
+  const hoy = iso(new Date()), todos = misExtras(yo), actual = hoy.slice(0, 4);
+  const anios = [...new Set([actual, ...todos.filter(t => t.fecha < hoy).map(t => t.fecha.slice(0, 4))])].sort().reverse();
+  const anio = anios.includes(anioSel) ? anioSel : actual;
+  const delAnio = hechosDe(yo, anio), delMes = hechosDe(yo, hoy.slice(0, 7)), sinHacer = todos.filter(t => t.fecha >= hoy).length;
+  const sec = (id, t, sub, html) => `<details class="card" data-sec="${id}" ${abiertas.has(id) ? 'open' : ''}><summary><b>${t}</b><span class="mu">${sub}</span></summary>${html}</details>`;
+  const botones = p => `<div class="botones"><button data-a="pdf" data-p="${p}">PDF</button><button data-a="excel" data-p="${p}">Excel</button></div>`;
+  const dato = (n, t) => `<div class="card dato"><b>${n}</b><span class="mu">${t}</span></div>`;
+  const meses = [...new Set(delAnio.map(t => t.fecha.slice(0, 7)))];
+  return `${anios.length > 1 ? `<label class="campo"><span>Año</span><select name="anio">${anios.map(y => `<option ${y === anio ? 'selected' : ''}>${y}</option>`).join('')}</select></label>` : ''}
+    <div class="datos dos">${dato(delAnio.length, `turnos hechos en ${anio}`)}${dato(delMes.length, `en ${nomMes(hoy.slice(0, 7)).split(' ')[0].toLowerCase()}`)}</div>
+    ${sinHacer ? `<p class="mu">Adjudicados y aún sin hacer: ${sinHacer}.</p>` : ''}
+    ${delAnio.length ? `<div class="card"><b>Resumen de ${anio}</b><div class="mu">${resumen(delAnio)}</div>${botones(anio)}</div>` : '<div class="card"><p class="mu">Todavía no tienes turnos extra hechos.</p></div>'}
+    ${meses.map(m => { const l = delAnio.filter(t => t.fecha.startsWith(m));
+      return sec('mes' + m, nomMes(m), resumen(l), l.map(t => `<div class="linea">${esc(dia(t.fecha))} · ${TURNOS[t.turno]}${esEspecial(t) ? ' <span class="ok">★</span>' : ''}</div>`).join('') + botones(m)); }).join('')}`;
+}
+// En el móvil se abre el menú de compartir; en el ordenador se descarga
+async function entregar(nombre, datos, tipo) {
+  const f = new File([datos], nombre, { type:tipo });
+  if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files:[f] })) {
+    try { return await navigator.share({ files:[f] }); } catch (err) { if (err.name === 'AbortError') return; }
+  }
+  const e = Object.assign(document.createElement('a'), { href:URL.createObjectURL(f), download:nombre });
+  document.body.append(e); e.click(); e.remove();
+}
+// PDF sencillo, sin librerías, para que funcione sin conexión
+function crearPDF(lineas) {
+  const limpio = t => [...t].map(c => c.charCodeAt(0) < 256 ? c : '-').join('').replace(/[\\()]/g, '\\$&');
+  const hojas = [];
+  for (let i = 0; i < lineas.length; i += 46) hojas.push(lineas.slice(i, i + 46));
+  const obj = ['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Count ${hojas.length}/Kids[${hojas.map((_, i) => `${4 + i * 2} 0 R`).join(' ')}]>>`,
+    '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>'];
+  hojas.forEach((h, i) => {
+    const t = `BT /F1 11 Tf 16 TL 56 790 Td ${h.map(l => `(${limpio(l)}) Tj T*`).join(' ')} ET`;
+    obj.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + i * 2} 0 R>>`, `<</Length ${t.length}>>\nstream\n${t}\nendstream`);
+  });
+  let pdf = '%PDF-1.4\n';
+  const pos = obj.map((o, i) => { const p = pdf.length; pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; return p; });
+  const x = pdf.length;
+  pdf += `xref\n0 ${obj.length + 1}\n0000000000 65535 f \n${pos.map(p => String(p).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<</Size ${obj.length + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`;
+  return Uint8Array.from(pdf, c => c.charCodeAt(0));
+}
+function informe(formato, periodo) {
+  const l = hechosDe(yo, periodo).reverse(), titulo = periodo.length === 4 ? `Año ${periodo}` : nomMes(periodo);
+  const filas = l.map(t => [t.fecha.split('-').reverse().join('/'), mayus(new Date(t.fecha + 'T12:00').toLocaleDateString('es-ES', { weekday:'long' })), TURNOS[t.turno], esEspecial(t) ? 'Especial consideración' : '']);
+  const nombre = `Extras ${yo} ${periodo}`;
+  if (formato === 'excel') {
+    const csv = [['Agente', yo], ['Periodo', titulo], [], ['Fecha', 'Día', 'Turno', 'Observaciones'], ...filas, [], ['Total', l.length]].map(f => f.join(';')).join('\r\n');
+    return entregar(nombre + '.csv', '\ufeff' + csv, 'text/csv');
+  }
+  entregar(nombre + '.pdf', crearPDF(['Policía Local de San Miguel de Salinas', 'Turnos extraordinarios realizados', `Agente ${yo} · ${titulo}`, '',
+    ...filas.map(f => f.filter(Boolean).join('  ·  ')), '', resumen(l), '', `Generado el ${new Date().toLocaleDateString('es-ES')}. Resumen personal, sin valor de certificado.`]), 'application/pdf');
+}
 function turnosHechos() {
+  if (!gestor()) return misHechos();
   const hechos = lista().filter(([, o]) => o.agente && pasado(o)).reverse();
   let mes = '';
   return hechos.map(([id, o]) => {
     const m = new Date(o.fecha + 'T12:00').toLocaleDateString('es-ES', { month:'long', year:'numeric' });
     const titulo = m !== mes ? `<h3>${m[0].toUpperCase() + m.slice(1)}</h3>` : '';
     mes = m;
-    return titulo + `<div class="card fila"><div><b>${esc(o.agente)}</b>${o.agente === yo ? ' (tú)' : ''} · ${TURNOS[o.turno]}<div class="mu">${esc(dia(o.fecha))}</div></div>${gestor() ? `<button data-a="quitarhecho" data-id="${esc(id)}" aria-label="Quitar del registro">✕</button>` : ''}</div>`;
+    return titulo + `<div class="card fila"><div><b>${esc(o.agente)}</b>${o.agente === yo ? ' (tú)' : ''} · ${TURNOS[o.turno]}<div class="mu">${esc(dia(o.fecha))}</div>${porque(id)}</div>${gestor() ? `<button data-a="quitarhecho" data-id="${esc(id)}" aria-label="Quitar del registro">✕</button>` : ''}</div>`;
   }).join('') || '<div class="card"><p class="mu">Todavía no hay turnos extra hechos.</p></div>';
 }
 
@@ -696,6 +775,8 @@ $('#vista').onclick = async e => {
   const { a, id } = t.dataset;
   if (a === 'detalle') { desplegado = desplegado === t.dataset.k ? '' : t.dataset.k; return pintar(); }
   if (a === 'sub') { subturnos = t.dataset.sub; return pintar(); }
+  if (a === 'pdf' || a === 'excel') return informe(a, t.dataset.p);
+  if (a === 'copia' && gestor()) return entregar(`Copia bolsa ${iso(new Date())}.json`, JSON.stringify({ ...estado, motivos:EN_LINEA ? motivos : estado.motivos }, null, 1), 'application/json');
   if (a === 'quitarhecho' && gestor()) {
     const o = estado.ofertas?.[id];
     if (o) confirmar('¿Quitar este turno del registro?', `${o.agente} · ${TURNOS[o.turno]} · ${dia(o.fecha)}. Solo si no llegó a hacerse.`, () => guardar(est => {
@@ -753,6 +834,7 @@ $('#vista').onclick = async e => {
   if (a === 'borrar') guardar(est => { delete est.ofertas[id]; est.pasadas = 0; anota(est, 'Turno borrado'); });
 };
 
+$('#vista').addEventListener('change', e => { if (e.target.name === 'anio') { anioSel = e.target.value; e.target.blur(); pintar(); } });
 $('#vista').oninput = e => {
   if (e.target.id === 'buscar') {
     filtro = e.target.value;
@@ -807,11 +889,14 @@ $('#vista').onsubmit = e => {
   document.activeElement.blur();
   delete form.dataset.sucio;
   form.reset();
-  if (form.id === 'nueva') guardar(est => {
-    est.ofertas ||= {};
-    est.ofertas['o' + Date.now()] = { fecha:f.fecha, turno:f.turno, agente:'' };
-    est.pasadas = 0; anota(est, `Publicado turno de ${TURNOS[f.turno].toLowerCase()} del ${dia(f.fecha)}`);
-  });
+  if (form.id === 'nueva') {
+    const nuevo = 'o' + Date.now();
+    guardar(est => {
+      est.ofertas ||= {};
+      est.ofertas[nuevo] = { fecha:f.fecha, turno:f.turno, agente:'' };
+      est.pasadas = 0; anota(est, `Publicado turno de ${TURNOS[f.turno].toLowerCase()} del ${dia(f.fecha)}`);
+    }).then(() => f.motivo?.trim() && guardarMotivo(nuevo, f.motivo.trim()));
+  }
   if (form.id === 'adjudicar' && f.libre && f.agente) {
     const o = estado.ofertas[f.libre];
     const sinDescanso = descanso(estado, f.agente, o);
