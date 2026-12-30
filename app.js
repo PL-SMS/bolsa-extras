@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '6.14';
+const VERSION = '6.15';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -655,7 +655,7 @@ const vistas = {
     <h3>Este móvil</h3>${EN_LINEA ? avisos : ''}${fila('Probar aviso', 'Manda una notificación a este móvil', 'probaraviso')}${fila('Tamaño de letra', 'Normal · Grande · Muy grande', 'letra', letra()[0] + ' ›')}${fila('Actualizar la app', `Versión ${VERSION}`, 'actualizar')}${fila('Instalar en el móvil', 'Cómo ponerla en la pantalla de inicio', 'instalar')}
     <h3>Ayuda</h3>${enlace(yo === 'J1' ? 'manual-jefe.pdf' : jefe ? 'manual-inspector.pdf' : 'manual-agente.pdf', 'Manual de uso', jefe ? TRATO[yo] : 'Agente')}${sec('ayuda', 'Cómo funciona', 'Turnos, puntos y avisos', lineas([
       ['Quién elige', 'Primero quien tiene más puntos. A igualdad, el número de agente más bajo.'],
-      ['Cuando te toca', 'Pulsa «Me lo quedo» y Aceptar, o «Renuncio esta vez» para que pase al siguiente. Tienes 24 horas para elegir. Si no contestas, el inspector puede saltar tu turno. Si la elección está parada, nadie puede elegir hasta que se reanude.'],
+      ['Cuando te toca', 'Pulsa «Me lo quedo» y Aceptar, o «Renuncio esta vez» para que pase al siguiente. Tienes 24 horas para elegir. Si no contestas, a las 24 horas pasa solo al siguiente (si vencen de noche, a las 8:00). Si la elección está parada, nadie puede elegir hasta que se reanude.'],
       ['Turno bloqueado', 'No se puede coger si estás ausente, si ya trabajas ese turno si ya doblas ese día o si no hay descanso (noche seguida de mañana). Mañana y noche del mismo día sí se puede, si no sales de noche esa mañana. El descanso solo lo puede saltar el inspector con autorización del jefe.'],
       ['Cuadrante', 'Los agentes solo lo consultan. Los turnos extra salen en rojo.'],
       ['Avisos', 'Actívalos en esta pantalla, en cada móvil. Al cerrar sesión dejan de llegar.']]))}
@@ -692,7 +692,7 @@ const vistas = {
     const publicados = vigentes().map(([id, o]) => `<div class="fila linea"><div>${esc(dia(o.fecha))}<div class="mu">${TURNOS[o.turno]} · ${o.agente || 'libre'}</div>${especial(o)}${porque(id)}</div><div>${o.agente ? `<button data-a="soltar" data-id="${esc(id)}">Liberar</button> ` : ''}<button data-a="borrar" data-id="${esc(id)}" aria-label="Borrar turno">Borrar</button></div></div>`).join('') || '<p class="mu">No hay turnos.</p>';
     const adj = `<form id="adjudicar"><label class="campo ancho"><span>Turno libre</span><select name="libre" required>${libres().map(([id, o]) => `<option value="${esc(id)}" ${id === paraAdjudicar ? 'selected' : ''}>${esc(dia(o.fecha))} · ${TURNOS[o.turno]}</option>`).join('') || '<option value="">No hay turnos libres</option>'}</select></label>
       <label class="campo ancho"><span>Para</span><select name="agente" required>${opcionesAgente(estado.ofertas?.[paraAdjudicar] || libres()[0]?.[1])}</select></label><button class="pri ancho">Adjudicar</button></form>
-      <form id="orden"><label class="campo ancho"><span>Quién elige ahora</span><select name="agente">${ordenar(estado.puntos, estado.detalle).map(a => `<option ${a === (leToca() || ordenar(estado.puntos, estado.detalle)[estado.turno]) ? 'selected' : ''}>${a}</option>`).join('')}</select></label><button class="ancho">Dar el turno de elegir</button></form>${toca ? `<div class="linea"><p class="mu">Ahora elige <b>${toca}</b>. Tiene 24 horas.</p><div class="botones"><button data-a="saltar">Saltar el turno de ${toca}</button></div></div>` : ''}${estado.volver ? `<p class="mu">Después seguirá ${estado.volver}.</p>` : ''}`;
+      <form id="orden"><label class="campo ancho"><span>Quién elige ahora</span><select name="agente">${ordenar(estado.puntos, estado.detalle).map(a => `<option ${a === (leToca() || ordenar(estado.puntos, estado.detalle)[estado.turno]) ? 'selected' : ''}>${a}</option>`).join('')}</select></label><button class="ancho">Dar el turno de elegir</button></form>${toca ? `<div class="linea"><p class="mu">Ahora elige <b>${toca}</b>. Tiene 24 horas; si no elige, salta solo.</p><div class="botones"><button data-a="saltar">Saltar el turno de ${toca}</button></div></div>` : ''}${estado.volver ? `<p class="mu">Después seguirá ${estado.volver}.</p>` : ''}`;
     // Conceptos añadidos a un funcionario
     const conceptos = formConcepto(hoy);
     return control
@@ -1153,7 +1153,14 @@ const ico = k => `<i class="ico"><svg viewBox="0 0 24 24">${ICONOS[k]}</svg></i>
 const caja = html => `<div class="box">${html}</div>`;
 const fila = (i, t, sub, der = '') => `<div class="r">${ico(i)}<div class="t"><b>${t}</b><small>${sub}</small></div>${der}</div>`;
 const plegable = (id, i, t, sub, html) => `<details class="fold" data-sec="${id}" ${abiertas.has(id) ? 'open' : ''}><summary class="r">${ico(i)}<div class="t"><b>${t}</b><small>${sub}</small></div><span class="go">›</span></summary><div class="cont">${html}</div></details>`;
-const plazo = () => estado.desde ? new Date(estado.desde + 864e5).toLocaleString('es-ES', { weekday:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }) : '';
+// El salto automático (script) solo actúa de 8:00 a 22:00: se enseña la hora en que de verdad salta
+const finPlazo = desde => {
+  const d = new Date(desde + 864e5);
+  if (d.getHours() >= 22) d.setDate(d.getDate() + 1);
+  if (d.getHours() >= 22 || d.getHours() < 8) d.setHours(8, 0, 0, 0);
+  return d;
+};
+const plazo = () => estado.desde ? finPlazo(estado.desde).toLocaleString('es-ES', { weekday:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }) : '';
 
 function pintar() {
   if (!estado) return;
