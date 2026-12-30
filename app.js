@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '6.16';
+const VERSION = '6.17';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -133,6 +133,7 @@ let ponerDato = (ruta, valor) => guardar(e => {
 
 function pantallaAcceso(entrar) {
   estado = null;
+  $('#previa')?.open && $('#previa').close();
   navigator.clearAppBadge?.().catch(() => {});
   document.body.classList.add('sin-sesion');
   $('#hoja').open && $('#hoja').close();
@@ -1011,10 +1012,51 @@ function informe(formato, prefijo, firma) {
   const m = modelo(prefijo, titulo, firma);
   if (m.vacio) return alert('No hay nada que cobrar en ese periodo.');
   if (gestor() && !firma) return pedirFirma(formato, prefijo);
-  const nombre = `Extras ${gestor() ? 'todos' : yo} ${prefijo}`;
-  const [ext, hacer, tipo] = formato === 'word' ? ['docx', INF.docx, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']
-    : formato === 'excel' ? ['xlsx', INF.xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'] : ['pdf', INF.pdf, 'application/pdf'];
-  entregar(`${nombre}.${ext}`, hacer(m.partes, m.pie), tipo);
+  vistaPrevia(m, titulo, `Extras ${gestor() ? 'todos' : yo} ${prefijo}`, formato);
+}
+// ---------- Vista previa: la hoja en pantalla antes de descargar nada ----------
+const FORMATOS = {
+  pdf:['PDF', 'pdf', 'pdf', 'application/pdf'],
+  word:['Word', 'docx', 'docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+  excel:['Excel', 'xlsx', 'xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+};
+function hojasHTML(partes, pie) {
+  const hojas = [''], mete = h => hojas[hojas.length - 1] += h;
+  partes.forEach((p, i) => {
+    if (p.h1) {
+      if (i && p.salto) hojas.push('');
+      mete(`<h3>${esc(p.h1)}</h3><p class="sub">${esc(p.sub)}</p>`);
+    } else if (p.h2) mete(`<h4>${esc(p.h2)}</h4>`);
+    else if (p.cols) mete(`<table><colgroup>${p.cols.map(c => `<col style="width:${c.u / 16 * 100}%">`).join('')}</colgroup><tr>${p.cols.map(c => `<th>${esc(c.t)}</th>`).join('')}</tr>`
+      + p.filas.map(f => f.nota ? `<tr><td class="nota" colspan="${p.cols.length}">${esc(f.nota)}</td></tr>`
+        : `<tr class="${f.suma ? 'suma' : ''}">${f.c.map((v, k) => `<td class="${p.cols[k].eur ? 'eur' : ''}">${esc(typeof v === 'number' && p.cols[k].eur ? INF.dinero(v) : v)}</td>`).join('')}</tr>`).join('') + '</table>');
+    else if (p.total) mete(`<div class="total"><span>${esc(p.total[0])}</span><span>${INF.dinero(p.total[1])} €</span></div>`);
+    else if (p.firmas) mete(`<div class="firmas_">${p.firmas.map(f => `<span>${esc(f)}</span>`).join('')}</div>`);
+  });
+  return hojas.map((h, i) => `<div class="pagina"><div class="membrete"><img src="escudo.png" alt=""><div><b>POLICÍA LOCAL DE SAN MIGUEL DE SALINAS</b><small>Ayuntamiento de San Miguel de Salinas (Alicante)<br>Bolsa de servicios extraordinarios</small></div></div>${h}<div class="pie_">${esc(pie)}${hojas.length > 1 ? ` · ${i + 1} de ${hojas.length}` : ''}</div></div>`).join('');
+}
+function vistaPrevia(m, titulo, nombre, elegido) {
+  let d = $('#previa');
+  if (!d) { document.body.insertAdjacentHTML('beforeend', '<dialog id="previa"></dialog>'); d = $('#previa'); }
+  d.innerHTML = `<div class="cab"><b>Vista previa · ${esc(titulo.toLowerCase())}</b><button type="button" data-v-cerrar aria-label="Cerrar">✕</button></div>
+    <div class="papel">${hojasHTML(m.partes, m.pie)}</div><p class="mu">Desliza para verla entera · toca la hoja para ampliar</p>
+    <div class="descargas">${Object.entries(FORMATOS).map(([k, [t]]) => `<button type="button" class="${k === elegido ? 'pri' : ''}" data-f="${k}">⤓ ${t}</button>`).join('')}</div>`;
+  const papel = d.querySelector('.papel');
+  // La hoja se dibuja a su ancho real y se encoge para que quepa; al tocarla se ve al 100 %
+  const ajusta = grande => papel.querySelectorAll('.pagina').forEach(p => p.style.zoom = grande ? 1 : Math.min(1, (papel.clientWidth) / 560));
+  let grande = false;
+  papel.onclick = () => { grande = !grande; ajusta(grande); };
+  d.onclick = ev => {
+    if (ev.target.closest('[data-v-cerrar]')) return d.close();
+    const f = ev.target.closest('[data-f]')?.dataset.f;
+    if (!f) return;
+    const [, ext, hacer, tipo] = FORMATOS[f];
+    entregar(`${nombre}.${ext}`, INF[hacer](m.partes, m.pie), tipo);
+  };
+  d.open || d.showModal();
+  ajusta(false);
+  papel.scrollTo(0, 0);
+  document.activeElement?.blur?.();
 }
 
 // ---------- Precios (solo el inspector) ----------
@@ -1353,7 +1395,7 @@ const notaBreve = lista => lista.map(x => `${x.fecha ? diaBreve(x.fecha) + ': ' 
 const haCambiado = (a, mes, r, g) => r?.ok !== undefined && (!!r.cambiado || cambiosDesde(a, mes, r, g).length > 0);
 const marcaPdf = mes => mes + ':' + (respuestaDe(yo, mes)?.corregido || '');
 function revisionMensual() {
-  if (revisionPospuesta || !estado || !AGENTES.includes(yo) || $('#hoja').open || !dato('tarifas')?.A) return;
+  if (revisionPospuesta || !estado || !AGENTES.includes(yo) || $('#hoja').open || $('#previa')?.open || !dato('tarifas')?.A) return;
   if (EN_LINEA && (extra.revision === undefined || extra.anulados === undefined || extra.cierres === undefined)) return;
   // Primero lo que el inspector ha corregido; después, el mes anterior si está sin contestar
   let mes = Object.keys(respuestas(yo)).sort().find(m => respuestas(yo)[m].corregido && respuestas(yo)[m].ok === undefined);
@@ -1368,7 +1410,7 @@ function revisionMensual() {
   revisionPospuesta = true;
   leer('pdfVisto:' + yo) === marcaPdf(mes) ? pasoRespuesta(mes) : pasoResumen(mes);
 }
-const verPdf = mes => { escribir('pdfVisto:' + yo, marcaPdf(mes)); informe('pdf', mes); pasoRespuesta(mes); };
+const verPdf = mes => { escribir('pdfVisto:' + yo, marcaPdf(mes)); pasoRespuesta(mes); informe('pdf', mes); };
 const pasoResumen = mes => hoja(`<p><b>Resumen de ${soloMes(mes)} ${respuestaDe(yo, mes)?.corregido ? 'corregido' : 'disponible'}</b></p>${cuerpoAviso(respuestaDe(yo, mes))}
   <button type="button" class="pri toda" data-h="pdf">Ver mi PDF</button><button type="button" class="toda" data-h="luego">Más tarde</button>`, { pdf:() => verPdf(mes) });
 function cuerpoAviso(r) {
