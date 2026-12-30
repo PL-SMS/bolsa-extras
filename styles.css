@@ -239,3 +239,10 @@ dialog textarea{width:100%;box-sizing:border-box}
 .cuenta{margin:12px 0}
 .si{color:#3ddc84}.mal{color:#ff6b6b}.falta{color:#f0c45c}
 .estado{white-space:nowrap}
+
+/* v6.6: cierre del mes y eliminar */
+.acc{display:flex;gap:8px;margin-top:8px}
+.acc button{flex:1;min-height:40px;padding:8px}
+.cerrada{color:#9fb0d8}
+.anulado{opacity:.45;text-decoration:line-through}
+.dos{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:10px}

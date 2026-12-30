@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '6.5';
+const VERSION = '6.6';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -115,15 +115,17 @@ function motivo(e, a, o, autorizado) {
 const completar = v => ({ ...inicial(), ...v, ...(v?.reparto || {}), ofertas:v?.reparto?.ofertas || {}, cambios:v?.cambios || {} });
 const REPARTO = ['ofertas','turno','pasadas','volver','log','desde'];
 // Fuera de «bolsa»: cada rama tiene sus propios permisos de lectura
-const extra = { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, aviso:null };
+const extra = { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, aviso:null };
 const dato = k => EN_LINEA ? extra[k] : estado?.[k];
 const clave = a => a.replace('-', '').toLowerCase();
+let avisarCorregido = null;
 let ponerDato = (ruta, valor) => guardar(e => {
-  const [rama, quien, id] = ruta.split('/');
-  if (rama === 'conceptos') { e.conceptos ||= {}; e.conceptos[quien] ||= {}; if (valor) e.conceptos[quien][id] = valor; else delete e.conceptos[quien][id]; }
-  else if (rama === 'revision') { e.revision ||= {}; (e.revision[quien] ||= {})[id] = valor; }
-  else if (rama === 'aviso') (e.aviso ||= {})[quien] = valor;
-  else if (rama === 'privado') e.precios = valor; else e[rama] = valor;
+  const partes = ruta.split('/');
+  if (partes[0] === 'privado') { e.precios = valor; return; }
+  const ultima = partes.pop();
+  let o = e;
+  partes.forEach(k => o = o[k] ||= {});
+  if (valor === null) delete o[ultima]; else o[ultima] = valor;
 });
 
 function pantallaAcceso(entrar) {
@@ -189,6 +191,11 @@ async function conectar() {
         return r.ok ? (await r.json()).enviados : -1;
       } catch (err) { console.error(err); return -1; }
     };
+    avisarCorregido = async a => {
+      const moviles = Object.keys((await db.get(db.ref(base_, 'subs/' + clave(a)))).val() || {});
+      for (const id of moviles) await ponerDato('aviso/corregido/' + id, Date.now());
+      return moviles.length ? avisar(a) : 0;
+    };
     cerrarSesion = async () => {
       try { if (suscripcion) await db.remove(db.ref(base_, suscripcion)); } catch (err) { console.error(err); }
       suscripcion = ''; estadoAvisos = '';
@@ -197,7 +204,7 @@ async function conectar() {
     cambiarClave = clave => au.updatePassword(auth.currentUser, clave);
     au.onAuthStateChanged(auth, async user => {
       dejar?.(); dejar = null; dejarMotivos?.(); dejarMotivos = null; motivos = {};
-      dejarExtra.forEach(f => f()); dejarExtra = []; Object.assign(extra, { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined });
+      dejarExtra.forEach(f => f()); dejarExtra = []; Object.assign(extra, { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined });
       if (!user) { $('#modo').textContent = 'Sin sesión'; return pantallaAcceso((c, p) => au.signInWithEmailAndPassword(auth, c, p)); }
       const n = user.email.split('@')[0];
       yo = n === 'gestor' || n === 'inspector' ? n.toUpperCase() : 'A-' + n.slice(1);
@@ -216,7 +223,11 @@ async function conectar() {
         oir('conceptos', v => extra.conceptos = v || {});
         oir('drive', v => extra.drive = v);
         oir('revision', v => extra.revision = v || {});
+        oir('anulados', v => extra.anulados = v || {});
+        oir('cierres', v => extra.cierres = v || {});
       } else {
+        oir('anulados/' + n, v => extra.anulados = { [n]:v || {} });
+        oir('cierres/' + n, v => extra.cierres = { [n]:v || {} });
         oir('conceptos/' + n, v => extra.conceptos = { [n]:v || {} });
         oir('revision/' + n, v => extra.revision = { [n]:v || {} });
       }
@@ -578,11 +589,7 @@ const vistas = {
       <label class="campo ancho"><span>Para</span><select name="agente" required>${opcionesAgente(estado.ofertas?.[paraAdjudicar] || libres()[0]?.[1])}</select></label><button class="pri ancho">Adjudicar</button></form>
       <form id="orden"><label class="campo ancho"><span>Quién elige ahora</span><select name="agente">${ordenar(estado.puntos, estado.detalle).map(a => `<option ${a === (leToca() || ordenar(estado.puntos, estado.detalle)[estado.turno]) ? 'selected' : ''}>${a}</option>`).join('')}</select></label><button class="ancho">Dar el turno de elegir</button></form>${toca ? `<div class="linea"><p class="mu">Ahora elige <b>${toca}</b>. Tiene 24 horas.</p><div class="botones"><button data-a="saltar">Saltar el turno de ${toca}</button></div></div>` : ''}${estado.volver ? `<p class="mu">Después seguirá ${estado.volver}.</p>` : ''}`;
     // Conceptos añadidos a un funcionario
-    const todos = [...MANDOS, ...AGENTES].flatMap(a => Object.entries(dato('conceptos')?.[clave(a)] || {}).map(([id, c]) => ({ ...c, id, a }))).sort((x, y) => y.fecha.localeCompare(x.fecha)).slice(0, 30);
-    const conceptos = `<form id="concepto"><label class="campo"><span>Funcionario</span><select name="quien">${[...AGENTES, ...MANDOS].map(a => `<option>${a}</option>`).join('')}</select></label><label class="campo"><span>Fecha</span><input type="date" name="fecha" value="${hoy}" required></label>
-      <label class="campo ancho"><span>Concepto</span><select name="concepto">${CONCEPTOS.map(k => `<option value="${k}">${IMPORTES[k][2]}</option>`).join('')}<option value="">Otro (escribir)</option></select></label>
-      <label class="campo ancho" hidden><span>Nombre del concepto</span><input name="texto" maxlength="60"></label><label class="campo ancho"><span>Precio €</span><input name="importe" inputmode="decimal" value="${num2(importeDe(CONCEPTOS[0]))}" required></label><button class="pri ancho">＋ Añadir</button></form>`
-      + todos.map(c => `<div class="fila linea"><div><b>${c.a}</b> · ${esc(c.texto)}<div class="mu">${esc(dia(c.fecha))} · ${num2(+c.importe)} €</div></div><button data-a="quitarconcepto" data-id="${esc(c.id)}" data-quien="${clave(c.a)}" data-texto="${esc(c.a + ' · ' + c.texto)}" aria-label="Quitar">✕</button></div>`).join('');
+    const conceptos = formConcepto(hoy);
     return control
       + `<div class="box tira">${cifra(libres().length, 'Libres', 'libres')}${cifra(vigentes().filter(([, o]) => o.agente).length, 'Cubiertos', 'cubiertos')}${cifra(toca || '—', 'Elige')}${cifra(fuera, 'Ausentes', 'ausentes')}</div>${panel}`
       + apuntar
@@ -593,7 +600,8 @@ const vistas = {
         + plegable('log', 'clk', 'Historial', 'Últimos movimientos', ((estado.log || []).map(l => `<div class="linea">${esc(l.texto)}<div class="mu">${new Date(l.t).toLocaleString('es-ES', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })}</div></div>`).join('') || '<p class="mu">Todavía no hay movimientos.</p>') + ((estado.log || []).length ? '<div class="botones"><button data-a="borrarlog">Borrar historial</button></div>' : '')))
       + '<h6>IMPORTES</h6>' + caja(plegable('precios', 'euro', 'Precios', dato('tarifas')?.A ? 'Turno de 8 h · hora' : 'Sin poner: no se pueden sacar informes', panelPrecios())
         + plegable('conceptos', 'mas', 'Añadir a un funcionario', 'Sale en su PDF, Word y Excel', conceptos)
-        + plegable('revision', 'star', 'Visto bueno del mes', 'Quién ha revisado su resumen', panelRevision()))
+        + plegable('quitar', 'x', 'Eliminar a un funcionario', 'Corregir errores de meses sin cerrar', panelQuitar())
+        + plegable('revision', 'star', 'Visto bueno y cierre', 'Quién ha revisado y qué está cerrado', panelRevision()))
       + '<h6>HERRAMIENTAS</h6>' + caja(plegable('avisos', 'msg', 'Avisos por WhatsApp', 'Mensaje ya escrito', `<p class="mu">${esc(texto)}</p><div class="botones"><a class="boton pri" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(texto)}">Avisar del turno</a><a class="boton" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(resumen)}">Enviar turnos libres</a></div>`)
         + plegable('excel', 'up', 'Importar cuadrante', 'Desde el Excel 7x7', `<p class="mu">Elige el archivo .xlsx. Sustituye las casillas de los días que traiga; los turnos asignados en la app se mantienen. No se guardan los motivos de baja.</p><input type="file" id="excel" accept=".xlsx">`)
         + plegable('copia', 'dl', 'Copia de seguridad', 'Guardar los datos en un archivo', `<p class="mu">Incluye turnos, puntos, cuadrante, avisos, motivos, precios y conceptos. Tiene datos de los compañeros: guárdalo en el Drive oficial.</p><button class="pri" data-a="copia">Descargar copia</button>`)
@@ -756,33 +764,53 @@ const ordinariosDe = (a, prefijo) => Object.entries(estado.cambios || {}).filter
     return [...new Set(letras)].map(l => ({ fecha, turno:'T' + l })).filter(t => acabado(t.fecha, t.turno));
   })
   .sort((x, y) => x.fecha.localeCompare(y.fecha) || POS[x.turno] - POS[y.turno]);
-const conceptosDe = (a, prefijo) => Object.values(dato('conceptos')?.[clave(a)] || {}).filter(c => c.fecha.startsWith(prefijo)).sort((x, y) => x.fecha.localeCompare(y.fecha));
+
 const suma = l => Math.round(l.reduce((s, v) => s + v, 0) * 100) / 100;
 const fechaCorta = f => `${f.slice(8)}/${f.slice(5, 7)} ${mayus(new Date(f + 'T12:00').toLocaleDateString('es-ES', { weekday:'short' }).replace('.', ''))}`;
 
-function datosDe(a, prefijo) {
-  const jefe = gestor();
+const anuladosDe = a => dato('anulados')?.[clave(a)] || {};
+const redondo = (hora, min) => Math.round(Math.round(hora * 100) * min / 60) / 100;
+const horaDe = (a, i) => +(precioDe(a)?.h?.[i] ?? 0);
+const NOMBRE_COLE = 'Prolongación colegio 30 min';
+const duracion = m => [m >= 60 ? `${Math.floor(m / 60)} h` : '', m % 60 ? `${m % 60} min` : ''].filter(Boolean).join(' ');
+
+// Todos los ingresos de un periodo, incluidos los anulados (cada uno con su clave para anular o recuperar)
+function ingresos(a, prefijo) {
+  const jefe = gestor(), fuera = anuladosDe(a);
   const turnos = hechosDe(a, prefijo).reverse().map(t => {
     const id = lista().find(([, o]) => o.agente === a && o.fecha === t.fecha && o.turno === t.turno)?.[0];
-    return { ...t, ...valorar(t, a), motivo:jefe && id ? motivoDe(id) || '' : '' };
+    return { ...t, ...valorar(t, a), k:`x_${t.fecha}_${t.turno}`, motivo:jefe && id ? motivoDe(id) || '' : '' };
   });
   const ordinarios = ordinariosDe(a, prefijo);
   const especiales = [...turnos.filter(esEspecial).map(t => ({ ...t, extra:true })), ...ordinarios.filter(esEspecial)]
-    .map(t => ({ ...t, grat:gratificacion(t) })).sort((x, y) => x.fecha.localeCompare(y.fecha) || POS[x.turno] - POS[y.turno]);
+    .map(t => ({ ...t, k:`e_${t.fecha}_${t.turno}`, grat:gratificacion(t) })).sort((x, y) => x.fecha.localeCompare(y.fecha) || POS[x.turno] - POS[y.turno]);
   // Jefatura (solo agentes): cada noche del cuadrante, más las que añada el inspector en otra fecha
-  const agente = a[0] === 'A', noches = ordinarios.filter(t => agente && t.turno === 'TN').map(t => ({ fecha:t.fecha, turno:'Noche', importe:importeDe('jef') }));
-  const esJef = c => c.texto === IMPORTES.jef[2], puestos = conceptosDe(a, prefijo), conceptos = puestos.filter(c => !esJef(c));
-  const jefaturas = [...noches, ...puestos.filter(c => agente && esJef(c) && !noches.some(n => n.fecha === c.fecha)).map(c => ({ fecha:c.fecha, turno:'-', importe:+c.importe }))]
+  const agente = a[0] === 'A';
+  const noches = ordinarios.filter(t => agente && t.turno === 'TN').map(t => ({ k:'j_' + t.fecha, fecha:t.fecha, turno:'Noche', importe:importeDe('jef') }));
+  const esJef = c => c.texto === IMPORTES.jef[2];
+  const puestos = Object.entries(dato('conceptos')?.[clave(a)] || {}).filter(([, c]) => c.fecha.startsWith(prefijo))
+    .map(([id, c]) => ({ ...c, id, k:'c_' + id })).sort((x, y) => x.fecha.localeCompare(y.fecha));
+  const jefaturas = [...noches, ...puestos.filter(c => agente && esJef(c) && !noches.some(n => n.fecha === c.fecha)).map(c => ({ k:c.k, fecha:c.fecha, turno:'-', importe:+c.importe }))]
     .sort((x, y) => x.fecha.localeCompare(y.fecha));
-  const g = { a, turnos, especiales, jefaturas, conceptos, importe:suma(turnos.map(t => t.precio)), especial:suma(especiales.map(t => t.grat)),
-    jef:suma(jefaturas.map(j => j.importe)), otros:suma(conceptos.map(c => +c.importe)) };
-  g.total = suma([g.importe, g.especial, g.jef, g.otros]);
+  const prolongaciones = puestos.filter(c => c.min), conceptos = puestos.filter(c => !c.min && !esJef(c));
+  const marca = l => l.map(x => ({ ...x, anulado:!!fuera[x.k] }));
+  return { turnos:marca(turnos), especiales:marca(especiales), jefaturas:marca(jefaturas), prolongaciones:marca(prolongaciones), conceptos:marca(conceptos) };
+}
+// Lo que se cobra: sin lo anulado
+function datosDe(a, prefijo) {
+  const todo = ingresos(a, prefijo), g = { a };
+  Object.entries(todo).forEach(([n, l]) => g[n] = l.filter(x => !x.anulado));
+  g.keys = Object.values(todo).flat().filter(x => !x.anulado).map(x => x.k);
+  g.especiales = g.especiales.map(t => t.extra ? { ...t, sumado:g.turnos.some(x => x.fecha === t.fecha && x.turno === t.turno) ? t.precio : '-' } : t);
+  g.importe = suma(g.turnos.map(t => t.precio)); g.especial = suma(g.especiales.map(t => t.grat));
+  g.jef = suma(g.jefaturas.map(j => j.importe)); g.prol = suma(g.prolongaciones.map(c => +c.importe)); g.otros = suma(g.conceptos.map(c => +c.importe));
+  g.total = suma([g.importe, g.especial, g.jef, g.prol, g.otros]);
   return g;
 }
 
 function modelo(prefijo, titulo) {
   const jefe = gestor();
-  const gente = (jefe ? TODOS() : [yo]).map(a => datosDe(a, prefijo)).filter(g => g.turnos.length || g.especiales.length || g.jefaturas.length || g.conceptos.length);
+  const gente = (jefe ? TODOS() : [yo]).map(a => datosDe(a, prefijo)).filter(hayIngresos);
   const partes = [], nombre = a => `${a[0] === 'A' ? 'Agente' : a[0] === 'O' ? 'Oficial' : 'Inspector'} ${a}`;
   const col = (t, u, eur) => ({ t, u, eur });
   const apartado = (rotulo, cols, filas) => partes.push({ h2:rotulo }, { cols, filas });
@@ -791,11 +819,13 @@ function modelo(prefijo, titulo) {
       [...g.turnos.flatMap(t => [{ c:[fechaCorta(t.fecha), TURNOS[t.turno] + (esEspecial(t) ? ' *' : ''), TIPOS[t.i], 8, t.hora, t.precio] }, ...(t.motivo ? [{ nota:'Motivo: ' + t.motivo }] : [])]),
         { c:['Subtotal', '', '', g.turnos.length * 8, '', g.importe], suma:true }]);
     if (g.especiales.length) apartado('SERVICIOS DE ESPECIAL CONSIDERACIÓN', [col('Fecha', 3), col('Turno', 2), col('Servicio', 4), col('Gratificación €', 4, true), col('Turno ya sumado €', 3, true)],
-      [...g.especiales.map(t => ({ c:[fechaCorta(t.fecha), TURNOS[t.turno], t.extra ? 'Extraordinario' : 'Ordinario', t.grat, t.extra ? t.precio : '-'] })),
+      [...g.especiales.map(t => ({ c:[fechaCorta(t.fecha), TURNOS[t.turno], t.extra ? 'Extraordinario' : 'Ordinario', t.grat, t.extra ? t.sumado : '-'] })),
         { c:['Suma', '', `${g.especiales.length} ${g.especiales.length === 1 ? 'servicio' : 'servicios'}`, g.especial, ''], suma:true }]);
     if (g.jefaturas.length) apartado('JEFATURA DE SERVICIO', [col('Fecha', 6), col('Turno', 6), col('Importe €', 4, true)],
       [...g.jefaturas.map(j => ({ c:[fechaCorta(j.fecha), j.turno, j.importe] })),
         { c:['Suma', `${g.jefaturas.length} ${g.jefaturas.length === 1 ? 'servicio' : 'servicios'}`, g.jef], suma:true }]);
+    if (g.prolongaciones.length) apartado('PROLONGACIÓN DE JORNADA', [col('Fecha', 3), col('Tipo', 5), col('Duración', 3), col('€/hora', 2, true), col('Importe €', 3, true)],
+      [...g.prolongaciones.map(c => ({ c:[fechaCorta(c.fecha), TIPOS[c.tipo], duracion(c.min), +c.hora, +c.importe] })), { c:['Suma', '', duracion(g.prolongaciones.reduce((n, c) => n + c.min, 0)), '', g.prol], suma:true }]);
     if (g.conceptos.length) apartado('OTROS CONCEPTOS', [col('Fecha', 3), col('Concepto', 9), col('Importe €', 4, true)],
       [...g.conceptos.map(c => ({ c:[fechaCorta(c.fecha), c.texto, +c.importe] })), { c:['Suma', '', g.otros], suma:true }]);
   };
@@ -807,7 +837,7 @@ function modelo(prefijo, titulo) {
       detalle(g);
       partes.push({ total:[`TOTAL BRUTO ${g.a}`, g.total] });
     });
-    const cifras = l => ['importe', 'especial', 'jef', 'otros', 'total'].map(k => suma(l.map(g => g[k])));
+    const cifras = l => ['importe', 'especial', 'jef', 'prol', 'otros', 'total'].map(k => suma(l.map(g => g[k])));
     const filas = [];
     [['mandos', MANDOS], ['agentes', AGENTES]].forEach(([n, grupo]) => {
       const l = gente.filter(g => grupo.includes(g.a));
@@ -815,14 +845,14 @@ function modelo(prefijo, titulo) {
     });
     filas.push({ c:['TOTAL', ...cifras(gente)], suma:true });
     partes.push({ h1:'RESUMEN Y TOTALES', sub:titulo, salto:true, hoja:'Resumen' });
-    apartado('RESUMEN POR FUNCIONARIO', [col('Funcionario', 3), col('Turnos €', 3, true), col('Especial €', 2, true), col('Jefat. €', 2, true), col('Otros €', 3, true), col('Total €', 3, true)], filas);
+    apartado('RESUMEN POR FUNCIONARIO', [col('Funcionario', 2), col('Turnos €', 3, true), col('Especial €', 3, true), col('Jefat. €', 2, true), col('Prolong. €', 2, true), col('Otros €', 2, true), col('Total €', 2, true)], filas);
     partes.push({ total:['IMPORTE TOTAL BRUTO', suma(gente.map(g => g.total))] }, { firmas:['El Inspector Jefe', 'Conforme'] });
   } else if (gente.length) {
     const g = gente[0];
     partes.push({ h1:`MIS SERVICIOS EXTRAORDINARIOS · ${yo}`, sub:titulo, hoja:'Resumen' });
     detalle(g);
     apartado('RESUMEN', [col('Apartado', 12), col('Importe €', 4, true)], [['Turnos extraordinarios', g.importe], ['Servicios de especial consideración', g.especial],
-      ['Jefatura de servicio', g.jef], ['Otros conceptos', g.otros]].filter(([, v]) => v).map(c => ({ c })));
+      ['Jefatura de servicio', g.jef], ['Prolongación de jornada', g.prol], ['Otros conceptos', g.otros]].filter(([, v]) => v).map(c => ({ c })));
     partes.push({ total:['TOTAL BRUTO', g.total] });
   }
   const hayEsp = gente.some(g => g.especiales.length);
@@ -850,7 +880,7 @@ function panelPrecios() {
   const tabla = `<div class="tb"><div class="h"></div><div class="h">AGENTE</div><div class="h">OFICIAL</div><div class="h">INSP.</div>${FILAS_PRECIO.map((n, i) => `<div class="n">${n}</div>${Object.keys(CATEGORIAS).map(c => ed
     ? `<div>${entrada(`${c}t${i}`, pr[c]?.t?.[i], `${CATEGORIAS[c]}, ${n}, turno`)}${entrada(`${c}h${i}`, pr[c]?.h?.[i], `${CATEGORIAS[c]}, ${n}, hora`)}</div>`
     : `<div><b>${val(pr[c]?.t?.[i]) || '—'} €</b><small>${val(pr[c]?.h?.[i]) || '—'} €/h</small></div>`).join('')}`).join('')}</div>`;
-  const otros = `<div class="ot">${Object.entries(IMPORTES).map(([k, [n]]) => `<div><span>${n}</span>${ed ? entrada('o_' + k, importeDe(k), n) : `<b>${num2(importeDe(k))} €</b>`}</div>`).join('')}</div>`;
+  const otros = `<div class="ot">${Object.entries(IMPORTES).map(([k, [n]]) => `<div><span>${n}</span>${ed ? entrada('o_' + k, importeDe(k), n) : `<b>${num2(importeDe(k))} €</b>`}</div>`).join('')}<div><span>Prolong. colegio 30 min</span><b>${pr.A ? num2(redondo(+pr.A.h[0], 30)) : '—'} €</b></div></div>`;
   const dias = listaFestivos().split(/\s+/).filter(Boolean);
   if (ed) return `<form id="precios" class="pz">${tabla}<p class="pie">Arriba, turno de 8 h · abajo, por hora</p>${otros}
     <label class="festivos"><span>Festivos además de sábados y domingos (año-mes-día)</span><textarea name="festivos" rows="4">${esc(listaFestivos())}</textarea></label>
@@ -952,7 +982,7 @@ function vistaHechos() {
   const nombreHoy = nomMes(mesHoy).replace(' de ', ' '), mesSolo = nombreHoy.split(' ')[0];
   const lado = jefe ? `<div class="lado"><div class="mu">AÑO ${anio}</div><b>${delAnio.length}</b><div class="mu">${plural(delAnio.length)}</div></div>` : '<img src="escudo.png" width="70" height="67" alt="">';
   const porMes = [...Array(12)].map((_, i) => delAnio.filter(t => +t.fecha.slice(5, 7) === i + 1).length), tope = Math.max(...porMes, 1);
-  const otrosMeses = (jefe ? TODOS() : [yo]).flatMap(a => [...ordinariosDe(a, anio).filter(t => t.turno === 'TN' || esEspecial(t)), ...conceptosDe(a, anio)].map(t => t.fecha.slice(0, 7)));
+  const otrosMeses = (jefe ? TODOS() : [yo]).flatMap(a => { const g = datosDe(a, anio); return [...g.especiales, ...g.jefaturas, ...g.prolongaciones, ...g.conceptos].map(t => t.fecha.slice(0, 7)); });
   const anteriores = [...new Set([...delAnio.map(t => t.fecha.slice(0, 7)), ...otrosMeses])].filter(m => m < mesHoy).sort().reverse();
   return `${anios.length > 1 ? `<label class="campo"><span>Año</span><select name="anio">${anios.map(y => `<option ${y === anio ? 'selected' : ''}>${y}</option>`).join('')}</select></label>` : ''}
     <div class="card heroe"><div class="fila"><div><div class="mu">${jefe ? '' : yo + ' · '}${nombreHoy.toUpperCase()}</div><b class="grande">${delMes.length}</b><div class="mu">${plural(delMes.length)} ${delMes.length === 1 ? 'realizado' : 'realizados'}</div></div>${lado}</div>${barra(delMes)}${tres(delMes)}</div>
@@ -971,7 +1001,7 @@ function vistaHechos() {
 const ICONOS = { cal:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>', chk:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>', list:'<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
   user:'<circle cx="10" cy="8" r="4"/><path d="M3 21c0-4 3-6 7-6 1.5 0 3 .3 4 1M15 18l2 2 4-4"/>', star:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>', clk:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   msg:'<path d="M21 12a8.5 8.5 0 0 1-12.5 7.5L3 21l1.5-5A8.5 8.5 0 1 1 21 12z"/>', up:'<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', dl:'<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
-  set:'<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>', euro:'<path d="M18 6a7 7 0 1 0 0 12M4 10h9M4 14h8"/>', mas:'<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>', doc:'<path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h7"/>' };
+  x:'<path d="M7 7l10 10M17 7L7 17"/>', set:'<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>', euro:'<path d="M18 6a7 7 0 1 0 0 12M4 10h9M4 14h8"/>', mas:'<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>', doc:'<path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h7"/>' };
 const ico = k => `<i class="ico"><svg viewBox="0 0 24 24">${ICONOS[k]}</svg></i>`;
 const caja = html => `<div class="box">${html}</div>`;
 const fila = (i, t, sub, der = '') => `<div class="r">${ico(i)}<div class="t"><b>${t}</b><small>${sub}</small></div>${der}</div>`;
@@ -980,6 +1010,7 @@ const plazo = () => estado.desde ? new Date(estado.desde + 864e5).toLocaleString
 
 function pintar() {
   if (!estado) return;
+  porMes.clear();
   // El móvil del inspector apunta si está parada, para saber qué aviso mostrar
   if (EN_LINEA && gestor() && 'caches' in window) caches.open('avisos-rol').then(c => c.put('./parada', new Response(estado.parada ? '1' : '')));
   $('#yo').hidden = EN_LINEA;
@@ -1014,7 +1045,7 @@ function mesAnterior() {
 }
 const soloMes = m => new Date(m + '-15T12:00').toLocaleDateString('es-ES', { month:'long' });
 const respuestaDe = (a, mes) => (EN_LINEA ? extra.revision : estado?.revision)?.[clave(a)]?.[mes];
-const hayIngresos = g => g.turnos.length || g.especiales.length || g.jefaturas.length || g.conceptos.length;
+const hayIngresos = g => g.keys.length;
 const euros = v => v.toLocaleString('es-ES', { minimumFractionDigits:2, maximumFractionDigits:2, useGrouping:'always' }) + ' €';
 
 // Ventana propia: acciones por data-h; si se cierra sin contestar queda para la próxima vez
@@ -1031,17 +1062,30 @@ function hoja(html, acciones) {
   h.open || h.showModal();
   document.activeElement?.blur?.();
 }
+const cierreDe = (a, mes) => (EN_LINEA ? extra.cierres : estado?.cierres)?.[clave(a)]?.[mes];
+// Un cierre deja de valer si después entra un ingreso que no estaba
+const cerrado = (a, mes, g = datosDe(a, mes)) => { const c = cierreDe(a, mes); return !!c && g.keys.every(k => (c.ids || []).includes(k)); };
+const mesDe = t => claveMes(new Date(t));
+const respuestas = a => (EN_LINEA ? extra.revision : estado?.revision)?.[clave(a)] || {};
+const marcaPdf = mes => mes + ':' + (respuestaDe(yo, mes)?.corregido || '');
 function revisionMensual() {
   if (revisionPospuesta || !estado || !AGENTES.includes(yo) || $('#hoja').open || !dato('tarifas')?.A) return;
-  if (EN_LINEA && extra.revision === undefined) return;
-  const ahora = new Date(), mes = mesAnterior();
-  if (mes < PRIMER_MES || (ahora.getDate() === 1 && ahora.getHours() * 60 + ahora.getMinutes() < 370)) return;
-  if (respuestaDe(yo, mes) || !hayIngresos(datosDe(yo, mes))) return;
+  if (EN_LINEA && (extra.revision === undefined || extra.anulados === undefined || extra.cierres === undefined)) return;
+  // Primero lo que el inspector ha corregido; después, el mes anterior si está sin contestar
+  let mes = Object.keys(respuestas(yo)).sort().find(m => respuestas(yo)[m].corregido && respuestas(yo)[m].ok === undefined);
+  if (!mes) {
+    const ahora = new Date();
+    mes = mesAnterior();
+    if (mes < PRIMER_MES || (ahora.getDate() === 1 && ahora.getHours() * 60 + ahora.getMinutes() < 370)) return;
+    const g = datosDe(yo, mes);
+    // Si el inspector lo cerró ya terminado el mes, no se pregunta
+    if (respuestaDe(yo, mes)?.ok !== undefined || !hayIngresos(g) || (cerrado(yo, mes, g) && mesDe(cierreDe(yo, mes).t) > mes)) return;
+  }
   revisionPospuesta = true;
-  leer('pdfVisto:' + yo) === mes ? pasoRespuesta(mes) : pasoResumen(mes);
+  leer('pdfVisto:' + yo) === marcaPdf(mes) ? pasoRespuesta(mes) : pasoResumen(mes);
 }
-const verPdf = mes => { escribir('pdfVisto:' + yo, mes); informe('pdf', mes); pasoRespuesta(mes); };
-const pasoResumen = mes => hoja(`<p><b>Resumen de ${soloMes(mes)} disponible</b></p><p>Revisa tus servicios antes de dar el visto bueno.</p>
+const verPdf = mes => { escribir('pdfVisto:' + yo, marcaPdf(mes)); informe('pdf', mes); pasoRespuesta(mes); };
+const pasoResumen = mes => hoja(`<p><b>Resumen de ${soloMes(mes)} ${respuestaDe(yo, mes)?.corregido ? 'corregido' : 'disponible'}</b></p><p>Revisa tus servicios antes de dar el visto bueno.</p>
   <button type="button" class="pri toda" data-h="pdf">Ver mi PDF</button><button type="button" class="toda" data-h="luego">Más tarde</button>`, { pdf:() => verPdf(mes) });
 const pasoRespuesta = mes => hoja(`<p><b>¿Están bien los datos de ${soloMes(mes)}?</b></p><p>Total del mes: ${euros(datosDe(yo, mes).total)}</p>
   <div class="botones"><button type="button" data-h="error">✕ Error de datos</button><button type="button" class="verde" data-h="bien">✓ Datos bien</button></div>
@@ -1064,22 +1108,107 @@ async function responder(mes, ok, texto) {
   if (!ok) { await ponerDato('aviso/error', Date.now()); if (EN_LINEA) avisar('INSPECTOR'); }
 }
 
-// Apartado de Gestión: quién ha contestado cada mes
-function panelRevision() {
-  const ultimo = mesAnterior();
-  if (ultimo < PRIMER_MES) return '<p class="mu">La revisión de diciembre se abre el 1 de enero.</p>';
-  const meses = [];
-  for (let m = ultimo; m >= PRIMER_MES && meses.length < 24;) {
-    meses.push(m);
+// ---- Gestión: visto bueno, cierre del mes, eliminar y añadir ----
+let mesQuitar = '', quienQuitar = '';
+const hoyMes = () => claveMes(new Date());
+function mesesAbiertosYCerrados() {
+  const todos = [];
+  for (let m = hoyMes(); m >= PRIMER_MES && todos.length < 36;) {
+    todos.push(m);
     const d = new Date(m + '-15T12:00'); d.setMonth(d.getMonth() - 1); m = claveMes(d);
   }
-  const mes = meses.includes(mesRevision) ? mesRevision : ultimo;
-  const lista_ = AGENTES.map(a => ({ a, r:respuestaDe(a, mes), hay:hayIngresos(datosDe(a, mes)) })).filter(x => x.r || x.hay);
-  const bien = lista_.filter(x => x.r?.ok).length, mal = lista_.filter(x => x.r && !x.r.ok).length;
-  const cuando = t => new Date(t).toLocaleString('es-ES', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
-  return `<label class="campo ancho"><span>Mes</span><select name="mesrev">${meses.map(m => `<option value="${m}" ${m === mes ? 'selected' : ''}>${nombreMes(m)}</option>`).join('')}</select></label>`
-    + (lista_.length ? `<p class="cuenta"><b class="si">${bien} bien</b> · <b class="mal">${mal} ${mal === 1 ? 'error' : 'errores'}</b> · <b class="falta">${lista_.length - bien - mal} ${lista_.length - bien - mal === 1 ? 'pendiente' : 'pendientes'}</b></p>` : '<p class="mu">Ningún agente tiene ingresos ese mes.</p>')
-    + lista_.map(({ a, r }) => `<div class="fila linea"><div><b>${a}</b><div class="mu">${!r ? 'No ha contestado' : r.ok ? cuando(r.t) : `«${esc(r.texto)}» · ${cuando(r.t)}`}</div></div><b class="estado ${!r ? 'falta' : r.ok ? 'si' : 'mal'}">${!r ? 'Pendiente' : r.ok ? '✓ Datos bien' : '✕ Error de datos'}</b></div>`).join('');
+  const historicos = todos.filter(m => m < hoyMes() && (l => l.length && l.every(x => x.cerrado))(filasMes(m)));
+  return { abiertos:todos.filter(m => !historicos.includes(m)), historicos };
+}
+// Se calcula una vez por repintado
+const porMes = new Map();
+const filasMes = mes => porMes.get(mes) || porMes.set(mes, TODOS().map(a => {
+  const g = datosDe(a, mes), r = respuestaDe(a, mes), c = cierreDe(a, mes);
+  return { a, g, r, c, cerrado:cerrado(a, mes, g) };
+}).filter(x => x.r || x.c || hayIngresos(x.g))).get(mes);
+// El botón de cerrar sale desde 5 días antes de que termine el mes
+function sePuedeCerrar(mes) {
+  const h = new Date(), ultimo = new Date(h.getFullYear(), h.getMonth() + 1, 0).getDate();
+  return mes < hoyMes() || (mes === hoyMes() && h.getDate() >= ultimo - 5);
+}
+const corto = t => new Date(t).toLocaleString('es-ES', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
+function filaCierre(mes, x) {
+  const { a, g, r, c } = x, mando = a[0] !== 'A', mal = r?.ok === false, bien = r?.ok === true && !r.cambiado;
+  const estado_ = x.cerrado ? ['cerrada', mal ? '🔒 Cerrado · con error' : '🔒 Cerrado']
+    : mando ? ['falta', 'Por cerrar'] : mal ? ['mal', '✕ Error'] : bien ? ['si', '✓ Datos bien']
+    : r?.cambiado ? ['falta', 'Cambiado · sin avisar'] : ['falta', r?.corregido ? 'Avisado' : 'Pendiente'];
+  const detalle = [mal ? `«${esc(r.texto)}»` : '', x.cerrado ? `Cerrado el ${corto(c.t)}` : c ? '<b class="falta">Ingresos nuevos: cierre anulado</b>' : mando ? 'Mando · sin app' : '', euros(g.total)].filter(Boolean).join(' · ');
+  const boton = (accion, texto, clase = '') => `<button type="button" class="${clase}" data-a="${accion}" data-quien="${a}" data-mes="${mes}">${texto}</button>`;
+  const botones = x.cerrado ? boton('reabrir', 'Reabrir')
+    : (!mando && r && (mal || r.cambiado) ? boton('corregido', 'Corregido: avisar') : '') + (sePuedeCerrar(mes) ? boton('cerrarmes', '🔒 Cerrar mes', 'pri') : '');
+  return `<div class="linea"><div class="fila"><div><b>${a}</b><div class="mu">${detalle}</div></div><b class="estado ${estado_[0]}">${estado_[1]}</b></div>${botones ? `<div class="acc">${botones}</div>` : ''}</div>`;
+}
+function panelRevision() {
+  const { abiertos, historicos } = mesesAbiertosYCerrados();
+  const mes = abiertos.includes(mesRevision) ? mesRevision : abiertos.includes(mesAnterior()) ? mesAnterior() : abiertos[0];
+  const filas = mes ? filasMes(mes) : [];
+  const actual = !mes ? '<p class="mu">No hay meses abiertos.</p>'
+    : `<label class="campo ancho"><span>Mes</span><select name="mesrev">${abiertos.map(m => `<option value="${m}" ${m === mes ? 'selected' : ''}>${nombreMes(m)}</option>`).join('')}</select></label>`
+      + (filas.length ? `<p class="cuenta"><b>${filas.filter(x => x.cerrado).length} cerrados de ${filas.length}</b></p>` : '<p class="mu">Todavía no hay ingresos ese mes.</p>')
+      + (!sePuedeCerrar(mes) && filas.length ? '<p class="mu">El botón de cerrar sale 5 días antes de acabar el mes.</p>' : '')
+      + filas.map(x => filaCierre(mes, x)).join('');
+  return actual + (historicos.length ? desplegable('cerrados', 'sub', '<b>Histórico</b><span class="mu">Meses con todos cerrados</span>',
+    historicos.map(m => desplegable('h' + m, 'sub', `<b>${nombreMes(m)}</b>`, filasMes(m).map(x => filaCierre(m, x)).join(''))).join('')) : '');
+}
+function panelQuitar() {
+  const { abiertos } = mesesAbiertosYCerrados();
+  if (!abiertos.length) return '<p class="mu">No hay meses abiertos.</p>';
+  const mes = abiertos.includes(mesQuitar) ? mesQuitar : abiertos.includes(mesAnterior()) ? mesAnterior() : abiertos[0];
+  const conAlgo = TODOS().filter(a => Object.values(ingresos(a, mes)).some(l => l.length));
+  const quien = conAlgo.includes(quienQuitar) ? quienQuitar : conAlgo[0];
+  const mesSel = `<label class="campo"><span>Mes</span><select name="qmes">${abiertos.map(m => `<option value="${m}" ${m === mes ? 'selected' : ''}>${nombreMes(m)}</option>`).join('')}</select></label>`;
+  if (!quien) return mesSel + '<p class="mu">No hay ingresos ese mes.</p>';
+  const t = ingresos(quien, mes), bloqueado = cerrado(quien, mes);
+  const filas = [
+    ...t.turnos.map(x => [x, `Turno extra · ${TURNOS[x.turno]}`, x.precio]), ...t.especiales.map(x => [x, `Especial consideración · ${TURNOS[x.turno]}`, x.grat]),
+    ...t.jefaturas.map(x => [x, 'Jefatura de servicio', x.importe]), ...t.prolongaciones.map(x => [x, `Prolongación ${duracion(x.min)}`, +x.importe]),
+    ...t.conceptos.map(x => [x, x.texto, +x.importe])
+  ].sort((p, q) => p[0].fecha.localeCompare(q[0].fecha));
+  return `<div class="dos">${mesSel}<label class="campo"><span>Funcionario</span><select name="qquien">${conAlgo.map(a => `<option ${a === quien ? 'selected' : ''}>${a}</option>`).join('')}</select></label></div>`
+    + (bloqueado ? '<p class="mu">Mes cerrado: reábrelo en «Visto bueno y cierre» para cambiarlo.</p>' : '')
+    + filas.map(([x, titulo, importe]) => `<div class="fila linea"><div class="${x.anulado ? 'anulado' : ''}"><b>${esc(titulo)}</b><div class="mu">${esc(dia(x.fecha))} · ${num2(importe)} €</div></div>${bloqueado ? '' : `<button type="button" data-a="${x.anulado ? 'recuperar' : 'anular'}" data-quien="${quien}" data-k="${esc(x.k)}" data-texto="${esc(`${quien} · ${titulo} · ${x.fecha.split('-').reverse().join('/')} · ${num2(importe)} €`)}" aria-label="${x.anulado ? 'Recuperar' : 'Eliminar'}">${x.anulado ? '↺ Recuperar' : '✕'}</button>`}</div>`).join('');
+}
+// Si cambian los datos de quien ya había contestado, su respuesta queda pendiente de volver a avisar
+function tocado(a, mes) {
+  const r = respuestaDe(a, mes);
+  if (r && r.ok !== undefined) ponerDato(`revision/${clave(a)}/${mes}`, { ...r, cambiado:true });
+}
+const bloqueadoMes = (a, fecha) => {
+  const mes = fecha.slice(0, 7);
+  if (!cerrado(a, mes)) return false;
+  alert(`${nombreMes(mes)} de ${a} está cerrado. Reábrelo para cambiarlo.`);
+  return true;
+};
+
+// Formulario de añadir: lo elegido se guarda aquí para que no se pierda al repintar
+const fc = { concepto:'prol', cat:'A', quien:'', fecha:'', tipo:0, min:60, texto:'', importe:null };
+const EXTRAS_CONCEPTO = { prol:'Prolongación del servicio', cole:NOMBRE_COLE };
+function calculado() {
+  if (!precioDe(fc.quien) && (fc.concepto === 'prol' || fc.concepto === 'cole')) return '';
+  const v = fc.concepto === 'prol' ? redondo(horaDe(fc.quien, fc.tipo), fc.min) : fc.concepto === 'cole' ? redondo(horaDe(fc.quien, 0), 30) : fc.concepto ? importeDe(fc.concepto) : null;
+  return v === null ? '' : num2(v);
+}
+function formConcepto(hoy) {
+  const gente = TODOS().filter(a => a[0] === fc.cat).sort((a, b) => +a.slice(2) - +b.slice(2));
+  if (!gente.includes(fc.quien)) fc.quien = gente[0];
+  const op = (v, t, sel) => `<option value="${v}" ${String(v) === String(sel) ? 'selected' : ''}>${t}</option>`;
+  const opciones = [...Object.entries(EXTRAS_CONCEPTO), ...CONCEPTOS.map(k => [k, IMPORTES[k][2]]), ['', 'Otro (escribir)']];
+  const puestos = TODOS().flatMap(a => Object.entries(dato('conceptos')?.[clave(a)] || {}).map(([id, c]) => ({ ...c, id, a }))).sort((x, y) => y.fecha.localeCompare(x.fecha)).slice(0, 15);
+  return `<form id="concepto"><label class="campo ancho"><span>Concepto</span><select name="concepto">${opciones.map(([v, t]) => op(v, t, fc.concepto)).join('')}</select></label>
+    ${fc.concepto === '' ? `<label class="campo ancho"><span>Nombre del concepto</span><input name="texto" maxlength="60" value="${esc(fc.texto)}"></label>` : ''}
+    <label class="campo"><span>Categoría</span><select name="cat">${Object.entries(CATEGORIAS).map(([v, t]) => op(v, t, fc.cat)).join('')}</select></label>
+    <label class="campo"><span>Funcionario</span><select name="quien">${gente.map(a => op(a, a, fc.quien)).join('')}</select></label>
+    <label class="campo ancho"><span>Fecha</span><input type="date" name="fecha" value="${fc.fecha || hoy}" required></label>
+    ${fc.concepto === 'prol' ? `<label class="campo ancho"><span>Tipo de hora</span><select name="tipo">${TIPOS.map((t, i) => op(i, `${t} · ${num2(horaDe(fc.quien, i))} €/h`, fc.tipo)).join('')}</select></label>
+    <label class="campo ancho"><span>Duración</span><select name="min">${Array.from({ length:16 }, (_, i) => (i + 1) * 30).map(m => op(m, duracion(m), fc.min)).join('')}</select></label>` : ''}
+    <label class="campo ancho"><span>Importe €</span><input name="importe" inputmode="decimal" value="${esc(fc.importe ?? calculado())}" required ${fc.concepto === 'prol' || fc.concepto === 'cole' ? 'readonly' : ''}></label>
+    <button class="pri ancho">＋ Añadir</button></form>`
+    + puestos.map(c => `<div class="fila linea"><div><b>${c.a}</b> · ${esc(c.texto)}${c.min ? ' · ' + duracion(c.min) : ''}<div class="mu">${esc(dia(c.fecha))} · ${num2(+c.importe)} €</div></div><button data-a="quitarconcepto" data-id="${esc(c.id)}" data-quien="${c.a}" data-fecha="${c.fecha}" data-texto="${esc(c.a + ' · ' + c.texto)}" aria-label="Quitar">✕</button></div>`).join('');
 }
 
 $('#yo').innerHTML = AGENTES.map(a => `<option ${a === yo ? 'selected' : ''}>${a}</option>`).join('') + Object.entries(JEFES).map(([v, t]) => `<option value="${v}" ${yo === v ? 'selected' : ''}>${t}</option>`).join('');
@@ -1159,7 +1288,30 @@ $('#vista').onclick = async e => {
   if (a === 'parar' && gestor()) return confirmar('¿Parar la elección de turnos?', 'Nadie podrá elegir hasta que pulses Inicio.', () => guardar(est => { est.parada = Date.now(); anota(est, 'Elección de turnos parada'); }), '■ Parar', 'rojo');
   if (a === 'reanudar' && gestor()) return confirmar('¿Reanudar la elección?', leToca() ? `Le vuelve a tocar a ${leToca()}, con 24 horas completas.` : 'No hay turnos pendientes de elegir.', () => guardar(est => { est.parada = 0; est.desde = Date.now(); anota(est, 'Elección de turnos reanudada'); }), '▶ Reanudar', 'verde');
   if (a === 'comprobar' && gestor()) return t.dataset.p === 'anio' ? comprobar(String(new Date().getFullYear())) : elegirMes();
-  if (a === 'quitarconcepto' && gestor()) return confirmar('¿Quitar este concepto?', t.dataset.texto, () => ponerDato(`conceptos/${t.dataset.quien}/${id}`, null));
+  if (a === 'quitarconcepto' && gestor()) {
+    const { quien, fecha, texto } = t.dataset;
+    if (bloqueadoMes(quien, fecha)) return;
+    return confirmar('¿Quitar este concepto?', texto, () => { tocado(quien, fecha.slice(0, 7)); ponerDato(`conceptos/${clave(quien)}/${id}`, null); });
+  }
+  if ((a === 'anular' || a === 'recuperar') && gestor()) {
+    const { quien, k, texto } = t.dataset, quita = a === 'anular';
+    const mes = (k.startsWith('c_') ? dato('conceptos')?.[clave(quien)]?.[k.slice(2)]?.fecha : k.split('_')[1])?.slice(0, 7);
+    return confirmar(quita ? '¿Eliminar este ingreso?' : '¿Recuperar este ingreso?', texto, () => { tocado(quien, mes); ponerDato(`anulados/${clave(quien)}/${k}`, quita ? Date.now() : null); }, 'Aceptar', quita ? 'rojo' : 'pri');
+  }
+  if (['cerrarmes', 'reabrir', 'corregido'].includes(a) && gestor()) {
+    const { quien, mes } = t.dataset, m = soloMes(mes), ruta = `${clave(quien)}/${mes}`;
+    if (a === 'reabrir') return confirmar(`¿Seguro que quieres reabrir ${m} de ${quien}?`, 'Se podrá volver a añadir y eliminar.', () => ponerDato('cierres/' + ruta, null));
+    if (a === 'corregido') return confirmar(`¿Avisar a ${quien}?`, `Le volverá a salir ${m} para que lo revise y dé el visto bueno.`, async () => {
+      await ponerDato('revision/' + ruta, { corregido:Date.now() });
+      if (!avisarCorregido) return;
+      try { if (!(await avisarCorregido(quien) > 0)) alert(`${quien} no tiene avisos activados en el móvil: le saldrá la ventana al abrir la app.`); }
+      catch (err) { console.error(err); alert('No se ha podido enviar la notificación. Le saldrá la ventana al abrir la app.'); }
+    });
+    const g = datosDe(quien, mes), r = respuestaDe(quien, mes), sinVb = quien[0] === 'A' && !(r?.ok === true && !r.cambiado);
+    const porque = r?.ok === false ? 'Tiene un error sin confirmar.' : r?.cambiado ? 'Sus datos han cambiado desde que contestó.' : mes === hoyMes() ? 'El mes no ha terminado y todavía no lo ha revisado.' : 'No ha contestado.';
+    return confirmar(sinVb ? `${quien} no ha dado el visto bueno` : `¿Cerrar ${m} de ${quien}?`, sinVb ? `${porque} ¿Cerrar ${m} igualmente?` : `Total: ${euros(g.total)}. No se podrá cambiar sin reabrirlo.`,
+      () => ponerDato('cierres/' + ruta, { t:Date.now(), ids:g.keys, total:g.total, sinVb }));
+  }
   if (a === 'editarprecios' || a === 'cancelarprecios') { editaPrecios = a === 'editarprecios'; return pintar(); }
   if (a === 'festivos') { verFestivos = !verFestivos; return pintar(); }
   if (a === 'sub') { subturnos = t.dataset.sub; return pintar(); }
@@ -1223,7 +1375,18 @@ $('#vista').onclick = async e => {
 };
 
 $('#vista').addEventListener('change', e => { if (e.target.name === 'anio') { anioSel = e.target.value; e.target.blur(); pintar(); } });
-$('#vista').addEventListener('change', e => { if (e.target.name === 'mesrev') { mesRevision = e.target.value; e.target.blur(); pintar(); } });
+$('#vista').addEventListener('change', e => {
+  const n = e.target.name, v = e.target.value;
+  if (n === 'mesrev') mesRevision = v; else if (n === 'qmes') mesQuitar = v; else if (n === 'qquien') quienQuitar = v; else return;
+  document.activeElement?.blur?.(); pintar();
+});
+$('#vista').addEventListener('input', e => {
+  const n = e.target.name;
+  if (!e.target.closest('#concepto') || !(n in fc)) return;
+  fc[n] = n === 'tipo' || n === 'min' ? +e.target.value : e.target.value;
+  if (n !== 'importe' && n !== 'fecha' && n !== 'texto') fc.importe = null;
+  if (['concepto', 'cat', 'quien', 'tipo', 'min'].includes(n)) { document.activeElement?.blur?.(); pintar(); }
+});
 $('#vista').oninput = e => {
   if (e.target.id === 'buscar') {
     filtro = e.target.value;
@@ -1251,12 +1414,6 @@ $('#vista').onchange = async e => {
   if (e.target.name === 'libre' && e.target.closest('#adjudicar')) {
     paraAdjudicar = e.target.value;
     e.target.form.elements.agente.innerHTML = opcionesAgente(estado.ofertas?.[paraAdjudicar]);
-    return;
-  }
-  if (e.target.name === 'concepto' && e.target.closest('#concepto')) {
-    const f = e.target.form.elements, k = e.target.value;
-    f.texto.closest('label').hidden = !!k;
-    f.importe.value = k ? num2(importeDe(k)) : '';
     return;
   }
   if (e.target.id !== 'excel' || !gestor()) return;
@@ -1300,13 +1457,20 @@ $('#vista').onsubmit = e => {
   }
   if (form.id === 'orden') darTurno(f.agente);
   if (form.id === 'concepto') {
-    const importe = Number(String(f.importe).replace(',', '.'));
-    const texto = f.concepto ? IMPORTES[f.concepto][2] : f.texto.trim();
-    if (!texto || !(importe > 0)) return alert('Escribe el concepto y un precio mayor que cero.');
-    if (f.concepto === 'jef' && f.quien[0] !== 'A') return alert('La jefatura de servicio solo la cobran los agentes.');
+    const quien = f.quien, fecha = f.fecha, mes = fecha.slice(0, 7);
+    // En las prolongaciones el importe se calcula al añadir, con lo que hay elegido en ese momento
+    const horas = f.concepto === 'prol' ? redondo(horaDe(quien, +f.tipo), +f.min) : f.concepto === 'cole' ? redondo(horaDe(quien, 0), 30) : null;
+    const importe = horas ?? Number(String(f.importe).replace(',', '.'));
+    const texto = f.concepto === 'prol' ? 'Prolongación de jornada' : f.concepto === 'cole' ? NOMBRE_COLE : f.concepto ? IMPORTES[f.concepto][2] : f.texto.trim();
+    if (!texto || !(importe > 0)) return alert(f.concepto === 'prol' || f.concepto === 'cole' ? 'Faltan los precios por hora de esa categoría en Precios.' : 'Escribe el concepto y un precio mayor que cero.');
+    if (f.concepto === 'jef' && quien[0] !== 'A') return alert('La jefatura de servicio solo la cobran los agentes.');
+    if (bloqueadoMes(quien, fecha)) return;
+    const dato_ = { fecha, texto, importe, ...(f.concepto === 'prol' ? { tipo:+f.tipo, min:+f.min, hora:horaDe(quien, +f.tipo) } : {}) };
     document.activeElement.blur();
-    confirmar('¿Añadir este concepto?', `${f.quien} · ${texto} · ${f.fecha.split('-').reverse().join('/')} · ${num2(importe)} €`,
-      () => ponerDato(`conceptos/${clave(f.quien)}/c${Date.now()}`, { fecha:f.fecha, texto, importe }));
+    const detalle = f.concepto === 'prol' ? `${quien} · ${fecha.split('-').reverse().join('/')} · ${duracion(+f.min)} · ${TIPOS[+f.tipo].toLowerCase()} · ${num2(importe)} €`
+      : `${quien} · ${texto} · ${fecha.split('-').reverse().join('/')} · ${num2(importe)} €`;
+    confirmar(f.concepto === 'prol' ? '¿Añadir esta prolongación?' : '¿Añadir este concepto?', detalle,
+      () => { tocado(quien, mes); ponerDato(`conceptos/${clave(quien)}/c${Date.now()}`, dato_); fc.importe = null; fc.texto = ''; });
   }
   if (form.id === 'doc') {
     const nombre = f.nombre.trim(), url = f.url.trim();

@@ -1,4 +1,4 @@
-const CACHE = 'bolsa-v6.5';
+const CACHE = 'bolsa-v6.6';
 const FICHEROS = ['./','index.html','styles.css','app.js','importar.js','informes.js','config.js','manifest.webmanifest','icon-192.png','icon-512.png','escudo.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHEROS.map(f => new Request(f, { cache:'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('bolsa-') && x !== CACHE).map(x => caches.delete(x)))).then(() => clients.claim())));
@@ -12,6 +12,12 @@ const apunte = k => caches.open('avisos-rol').then(c => c.match(k)).then(r => r 
 // Lo único público de la base: cuándo se mandó el resumen y cuándo hubo un error (sin nombres ni datos)
 const AVISO = 'https://bolsa-extras-bbec4-default-rtdb.europe-west1.firebasedatabase.app/aviso.json';
 const anota = (k, v) => caches.open('avisos-rol').then(c => c.put(k, new Response(String(v))));
+async function movil() {
+  const s = await self.registration.pushManager?.getSubscription();
+  if (!s) return '';
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s.endpoint)));
+  return [...h.slice(0, 12)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
 async function queAviso() {
   const [rol, parada] = await Promise.all([apunte('./rol'), apunte('./parada')]);
   const av = await fetch(AVISO, { cache:'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null) || {};
@@ -21,6 +27,12 @@ async function queAviso() {
       return ['Error de datos', 'Un agente ha marcado un error en su resumen. Míralo en Gestión.', 'revision'];
     }
     return parada ? ['Elección parada', 'El sistema está parado y hay turnos libres. Pulsa Inicio en Gestión.', 'parada'] : ['Turno elegido', 'Hay turnos por apuntar en el cuadrante del Drive. Míralo en Gestión.', 'apuntar'];
+  }
+  // El inspector ha corregido los datos de este móvil: la marca va por móvil, sin nombres
+  const corregido = av.corregido?.[await movil()];
+  if (corregido && corregido > Number(await apunte('./corregidoVisto')) && Date.now() - corregido < 432e5) {
+    await anota('./corregidoVisto', corregido);
+    return ['Resumen corregido', 'Abre la Bolsa de extras para revisarlo y dar el visto bueno.', 'resumen'];
   }
   const hoy = new Date();
   if (av.resumen && hoy.getDate() === 1 && await apunte('./resumenVisto') !== av.resumen) {
