@@ -1,4 +1,4 @@
-const CACHE = 'bolsa-v6.13';
+const CACHE = 'bolsa-v6.14';
 const FICHEROS = ['./','index.html','styles.css','app.js','importar.js','informes.js','config.js','manifest.webmanifest','icon-192.png','icon-512.png','escudo.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHEROS.map(f => new Request(f, { cache:'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('bolsa-') && x !== CACHE).map(x => caches.delete(x)))).then(() => clients.claim())));
@@ -56,8 +56,19 @@ async function queAviso() {
     await anota('./resumenVisto', av.resumen);
     return ['Resumen del mes disponible', 'Abre la Bolsa de extras para revisarlo y dar el visto bueno.', 'resumen'];
   }
-  return ['Te toca elegir turno', 'Abre la Bolsa de extras para coger un turno o renunciar.', 'turno'];
+  if (av.turno && av.turno > Number(await apunte('./turnoVisto')) && Date.now() - av.turno < 432e5) {
+    await anota('./turnoVisto', av.turno);
+    return ['Te toca elegir turno', 'Abre la Bolsa de extras para coger un turno o renunciar.', 'turno'];
+  }
+  return ['Bolsa de extras', 'Tienes un aviso nuevo. Abre la app para verlo.', 'aviso'];
 }
-self.addEventListener('push', e => e.waitUntil(queAviso().then(([titulo, body, tag]) =>
-  self.registration.showNotification(titulo, { body, icon:'icon-192.png', tag, renotify:true }))));
+self.addEventListener('push', e => e.waitUntil(queAviso().then(async ([titulo, body, tag]) => {
+  await self.registration.showNotification(titulo, { body, icon:'icon-192.png', tag, renotify:true });
+  // El número del icono sube aquí; al abrir la app se recalcula con lo que falta por ver
+  if (tag !== 'prueba' && self.navigator.setAppBadge) {
+    const n = (Number(await apunte('./numero')) || 0) + 1;
+    await anota('./numero', n);
+    await self.navigator.setAppBadge(n).catch(() => {});
+  }
+})));
 self.addEventListener('notificationclick', e => { e.notification.close(); e.waitUntil(clients.matchAll({type:'window'}).then(w => w[0] ? w[0].focus() : clients.openWindow('./'))); });

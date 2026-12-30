@@ -128,7 +128,13 @@ header select[hidden]{display:none}
 .dato.abierto{border-color:var(--oro2);box-shadow:0 0 12px #e8b84a55}
 #rueda{flex:none;background:none;border:0;box-shadow:none;padding:8px;line-height:0;color:var(--tx)}
 #rueda svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-header select{margin-left:auto}.sin-sesion #rueda{display:none}
+header select{margin-left:auto}.sin-sesion #rueda,.sin-sesion #campana{display:none}
+#campana{flex:none;position:relative;margin-left:auto;background:none;border:0;box-shadow:none;padding:8px;line-height:0;color:var(--tx)}
+#campana svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#campana i{position:absolute;top:1px;right:0;min-width:18px;padding:0 4px;border-radius:99px;background:#e5484d;color:#fff;font:800 11px/18px sans-serif;font-style:normal;text-align:center}
+.noti{display:flex;gap:10px;align-items:center;padding:11px 0;border-top:1px solid var(--linea)}
+.noti>div{flex:1;min-width:0;overflow-wrap:anywhere}.noti>div .mu{font-size:12.5px}
+#hoja .noti>button{flex:none;min-width:44px;padding:8px}
 .ajuste{width:100%;text-align:left;text-decoration:none;color:var(--tx)}.ajuste b,.ajuste .mu{display:block}.ajuste .mu{font-weight:500}
 .ficha{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}.rango{font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--oro)}.divisa{width:170px;height:99px;margin-bottom:4px}
 .salir{color:#ff6b7f}

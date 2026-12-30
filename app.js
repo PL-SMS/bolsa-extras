@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '6.13';
+const VERSION = '6.14';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -121,7 +121,7 @@ const REPARTO = ['ofertas','turno','pasadas','volver','log','desde'];
 const extra = { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{}, aviso:null };
 const dato = k => EN_LINEA ? extra[k] : estado?.[k];
 const clave = a => a.replace('-', '').toLowerCase();
-let avisarCorregido = null, avisarCitacion = null, avisarNota = null, probarAviso = null;
+let avisarCorregido = null, avisarCitacion = null, avisarNota = null, avisarTurno = null, probarAviso = null;
 let ponerDato = (ruta, valor) => guardar(e => {
   const partes = ruta.split('/');
   if (partes[0] === 'privado') { e.precios = valor; return; }
@@ -133,6 +133,7 @@ let ponerDato = (ruta, valor) => guardar(e => {
 
 function pantallaAcceso(entrar) {
   estado = null;
+  navigator.clearAppBadge?.().catch(() => {});
   document.body.classList.add('sin-sesion');
   $('#hoja').open && $('#hoja').close();
   const quienes = [...AGENTES.map(a => [a.replace('-', '').toLowerCase(), a]), ...Object.entries(JEFES).map(([k, t]) => [k.toLowerCase(), t])];
@@ -193,6 +194,11 @@ async function conectar() {
           body:JSON.stringify({ para:quien.replace('-', '').toLowerCase() }) });
         return r.ok ? (await r.json()).enviados : -1;
       } catch (err) { console.error(err); return -1; }
+    };
+    // Marca sin nombres: así el móvil distingue «te toca elegir» de cualquier otro aviso
+    avisarTurno = async quien => {
+      await db.set(db.ref(base_, 'aviso/turno'), Date.now()).catch(err => console.error(err));
+      return avisar(quien);
     };
     avisarCorregido = async a => {
       const moviles = Object.keys((await db.get(db.ref(base_, 'subs/' + clave(a)))).val() || {});
@@ -314,7 +320,7 @@ async function conectar() {
       if (!r?.committed) return r;
       const v = r.snapshot.val();
       const despues = aQuien(puedeCuadrante() ? completar(v) : { ...estado, ...v, ofertas:v?.ofertas || {} });
-      if (despues && despues !== antes && despues !== yo) avisar(despues);
+      if (despues && despues !== antes && despues !== yo) avisarTurno(despues);
       return r;
     };
   } else {
@@ -1167,8 +1173,71 @@ function pintar() {
   const clave_ = leToca() + '|' + libres().length + '|' + estado.turno;
   if (!estado.parada && leToca() === yo && clave_ !== ultimoAvisado) notificar('Te toca elegir turno', `Quedan ${libres().length} servicios libres`);
   ultimoAvisado = clave_;
+  pintarCampana();
   revisionMensual();
 }
+
+// ---------- Campanita: avisos pendientes de ver y número del icono ----------
+// Salen de los datos que ya tiene la app. El ✓ solo quita la notificación, y se recuerda en este móvil
+const vistos = () => { try { return JSON.parse(leer('visto-' + yo) ?? memoria['v' + yo] ?? '[]'); } catch { return []; } };
+function darVisto(ids) {
+  memoria['v' + yo] = JSON.stringify([...new Set([...vistos(), ...ids])].slice(-300));
+  escribir('visto-' + yo, memoria['v' + yo]);
+  pintarCampana();
+}
+function notificaciones() {
+  if (!estado) return [];
+  const l = [], mete = (id, titulo, texto, t) => l.push({ id, titulo, texto, t:t || 0 });
+  const turnoDe = o => `${dia(o.fecha)} · ${TURNOS[o.turno].toLowerCase()}`;
+  if (gestor()) {
+    for (const a of AGENTES) for (const [mes, r] of Object.entries(respuestas(a)))
+      if (r.ok === false && !cerrado(a, mes)) mete(`err:${a}:${mes}:${r.t}`, `Error de datos de ${a}`, `Resumen de ${soloMes(mes)}. Está en Gestión.`, r.t);
+    for (const n of estado.avisos || []) {
+      const l_ = leidosDe(n.id), quienes = n.para ? [n.para] : AGENTES;
+      if (n.de === JEFES[yo] && quienes.every(a => l_[clave(a)])) mete('leido:' + n.id, n.para ? `${n.para} ha leído tu post-it` : 'Todos han leído tu post-it', n.texto, Math.max(...quienes.map(a => l_[clave(a)])));
+    }
+    if (estado.parada && libres().length) mete('parada:' + estado.parada, 'Elección parada', `Turnos libres: ${libres().length}. Pulsa Inicio en Gestión.`, estado.parada);
+    for (const [id, o] of porApuntar()) mete(`apu:${id}:${o.agente}`, 'Turno por apuntar en el Drive', `${o.agente} · ${turnoDe(o)}`);
+  } else if (AGENTES.includes(yo)) {
+    if (!estado.parada && leToca() === yo) mete('turno:' + estado.desde, 'Te toca elegir turno', `Turnos libres: ${libres().length}${plazo() ? ` · plazo ${plazo()}` : ''}`, estado.desde);
+    for (const c of citacionesDe(yo)) if (!c.recibido && c.fecha >= iso(new Date())) mete('cit:' + c.id, 'Nueva citación', `${cuando(c)} · pulsa Recibido en Inicio`, c.t);
+    for (const n of estado.avisos || []) if ((!n.para || n.para === yo) && !leidosDe(n.id)[clave(yo)]) mete('nota:' + n.id, `Aviso de ${n.de || 'la jefatura'} en el tablón`, n.texto, +n.id.slice(1) || 0);
+    for (const [mes, r] of Object.entries(respuestas(yo))) if (r.corregido && r.ok === undefined) mete(`corr:${mes}:${r.corregido}`, 'Resumen corregido', `Revisa ${soloMes(mes)} y da el visto bueno.`, r.corregido);
+    const ahora = new Date(), mes = mesAnterior();
+    if (mes >= PRIMER_MES && ahora.getDate() >= 5 && dato('tarifas')?.A && !respuestaDe(yo, mes) && hayIngresos(datosDe(yo, mes)) && !cerrado(yo, mes))
+      mete('res:' + mes, 'Resumen del mes disponible', `Revisa ${soloMes(mes)} y da el visto bueno.`);
+  }
+  return l.sort((a, b) => b.t - a.t);
+}
+const pendientes = () => { const v = new Set(vistos()); return notificaciones().filter(n => !v.has(n.id)); };
+let ultimoNumero = null;
+function ponNumero(n) {
+  if (n === ultimoNumero) return;
+  ultimoNumero = n;
+  (n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.())?.catch(() => {});
+  if ('caches' in window) caches.open('avisos-rol').then(c => c.put('./numero', new Response(String(n))));
+  // Sin nada pendiente se retiran también los avisos que queden en la pantalla del móvil
+  if (!n) navigator.serviceWorker?.getRegistration().then(r => r?.getNotifications?.()).then(l => l?.forEach(x => x.close())).catch(() => {});
+}
+function pintarCampana() {
+  const n = pendientes().length, i = $('#campana i');
+  i.textContent = n > 99 ? '99+' : n;
+  i.hidden = !n;
+  $('#campana').setAttribute('aria-label', n ? `Notificaciones: ${n} sin ver` : 'Notificaciones');
+  ponNumero(n);
+}
+function abrirCampana() {
+  const l = pendientes();
+  const hora = t => t ? ` · ${momento(t)}` : '';
+  hoja(`<p><b>Notificaciones</b></p>` + (l.map((n, i) => `<div class="noti"><div><b>${esc(n.titulo)}</b><div class="mu">${esc(n.texto)}${hora(n.t)}</div></div><button type="button" data-h="v${i}" aria-label="Visto">✓</button></div>`).join('')
+    || '<p class="mu">No tienes nada pendiente.</p>')
+    + `<div class="botones"><button type="button" data-h="cerrar">Cerrar</button>${l.length ? '<button type="button" class="pri" data-h="todo">✓ Todo visto</button>' : ''}</div>`,
+    { todo:() => { darVisto(l.map(n => n.id)); $('#hoja').close(); }, ...Object.fromEntries(l.map((n, i) => ['v' + i, () => { darVisto([n.id]); abrirCampana(); }])) });
+}
+$('#rueda').insertAdjacentHTML('beforebegin', '<button id="campana" type="button" aria-label="Notificaciones"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg><i hidden></i></button>');
+$('#campana').onclick = abrirCampana;
+// Al volver a la app se pone al día el número, aunque los datos no hayan cambiado
+document.addEventListener('visibilitychange', () => { if (!document.hidden && estado) { ultimoNumero = null; pintarCampana(); } });
 
 // ---------- Citaciones: recordatorio con acuse de recibo. Solo fecha, hora y juzgado, nada del asunto ----------
 const citacionesDe = a => Object.entries(dato('citaciones')?.[clave(a)] || {}).map(([id, c]) => ({ ...c, id, a }));
@@ -1623,7 +1692,7 @@ $('#vista').onclick = async e => {
     if (permiso === 'granted') await activarAvisos?.();
   }
   if (a === 'avisar') {
-    const quien = leToca(), n = await avisar(quien);
+    const quien = leToca(), n = await avisarTurno(quien);
     alert(n > 0 ? `Aviso enviado a ${quien}.` : n === 0 ? `${quien} no tiene los avisos activados.` : 'No se ha podido enviar el aviso.');
   }
   if (a === 'reiniciar') {
