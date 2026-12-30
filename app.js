@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '6.7';
+const VERSION = '6.8';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -774,6 +774,31 @@ const horaDe = (a, i) => +(precioDe(a)?.h?.[i] ?? 0);
 const NOMBRE_COLE = 'Prolongación colegio 30 min';
 const duracion = m => [m >= 60 ? `${Math.floor(m / 60)} h` : '', m % 60 ? `${m % 60} min` : ''].filter(Boolean).join(' ');
 
+// ---------- Prolongación del colegio, automática ----------
+// Calendario del CEIP Gloria Fuertes. Al empezar otro curso hay que cambiarlo aquí y en el script (cuadrante-bolsa.gs)
+const COLE_DESDE = '2027-01-01', COLE_HASTA = '2027-06-18';
+const NO_LECTIVOS = [['2027-01-01', '2027-01-06'], ['2027-02-19'], ['2027-03-19'], ['2027-03-25', '2027-04-05'], ['2027-05-03']];
+const lectivo = f => f >= COLE_DESDE && f <= COLE_HASTA && new Date(f + 'T12:00').getDay() % 6 !== 0
+  && !listaFestivos().includes(f) && !NO_LECTIVOS.some(([de, a = de]) => f >= de && f <= a);
+const manana = k => !!k && (k.c === 'M' || k.c2 === 'M');
+// La cobran los agentes de mañana ordinaria. Un extra de mañana, solo si completa el binomio;
+// si hay más extras que huecos no se pone sola y la añade el inspector
+function haceCole(a, fecha) {
+  if (a[0] !== 'A' || !lectivo(fecha)) return false;
+  const de = x => estado.cambios?.[x + '_' + fecha];
+  if (manana(de(a))) return acabado(fecha, 'TM');
+  if (!(de(a)?.x || '').includes('M') || !acabado(fecha, 'TM', true)) return false;
+  const huecos = 2 - AGENTES.filter(x => manana(de(x))).length;
+  return huecos > 0 && AGENTES.filter(x => !manana(de(x)) && (de(x)?.x || '').includes('M')).length <= huecos;
+}
+function coleDe(a, prefijo, puestos) {
+  const hora = horaDe(a, 0);
+  if (!hora) return [];
+  return Object.keys(estado.cambios || {}).filter(k => k.startsWith(a + '_' + prefijo)).map(k => k.slice(a.length + 1))
+    .filter(f => haceCole(a, f) && !puestos.some(c => c.fecha === f && c.texto === NOMBRE_COLE))
+    .map(fecha => ({ k:'p_' + fecha, fecha, texto:NOMBRE_COLE, importe:redondo(hora, 30), min:30, tipo:0, hora }));
+}
+
 // Todos los ingresos de un periodo, incluidos los anulados (cada uno con su clave para anular o recuperar)
 function ingresos(a, prefijo) {
   const jefe = gestor(), fuera = anuladosDe(a);
@@ -792,7 +817,7 @@ function ingresos(a, prefijo) {
     .map(([id, c]) => ({ ...c, id, k:'c_' + id })).sort((x, y) => x.fecha.localeCompare(y.fecha));
   const jefaturas = [...noches, ...puestos.filter(c => agente && esJef(c) && !noches.some(n => n.fecha === c.fecha)).map(c => ({ k:c.k, fecha:c.fecha, turno:'-', importe:+c.importe }))]
     .sort((x, y) => x.fecha.localeCompare(y.fecha));
-  const prolongaciones = puestos.filter(c => c.min), conceptos = puestos.filter(c => !c.min && !esJef(c));
+  const prolongaciones = [...puestos.filter(c => c.min), ...coleDe(a, prefijo, puestos)].sort((x, y) => x.fecha.localeCompare(y.fecha)), conceptos = puestos.filter(c => !c.min && !esJef(c));
   const marca = l => l.map(x => ({ ...x, anulado:!!fuera[x.k] }));
   return { turnos:marca(turnos), especiales:marca(especiales), jefaturas:marca(jefaturas), prolongaciones:marca(prolongaciones), conceptos:marca(conceptos) };
 }
@@ -1090,7 +1115,7 @@ function cambiosDesde(a, mes, previo, g = datosDe(a, mes)) {
     const c = k.startsWith('c_') ? conceptos[k.slice(2)] : null;
     const [tipo, f, turno] = k.split('_'), fecha = k.startsWith('c_') ? c?.fecha || '' : f;
     const que = tipo === 'j' || c?.texto === IMPORTES.jef[2] ? 'jefatura de servicio' : tipo === 'e' ? 'especial consideración'
-      : tipo === 'x' ? `turno extra de ${TURNOS[turno].toLowerCase()}` : c ? c.texto : 'un concepto añadido por el inspector';
+      : tipo === 'p' ? 'prolongación del colegio' : tipo === 'x' ? `turno extra de ${TURNOS[turno].toLowerCase()}` : c ? c.texto : 'un concepto añadido por el inspector';
     const d = dias[fecha] ||= { fuera:[], nuevas:[] };
     d[quitado ? 'fuera' : 'nuevas'].push(que);
   };
