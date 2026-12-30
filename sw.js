@@ -1,4 +1,4 @@
-const CACHE = 'bolsa-v6.4';
+const CACHE = 'bolsa-v6.5';
 const FICHEROS = ['./','index.html','styles.css','app.js','importar.js','informes.js','config.js','manifest.webmanifest','icon-192.png','icon-512.png','escudo.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHEROS.map(f => new Request(f, { cache:'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('bolsa-') && x !== CACHE).map(x => caches.delete(x)))).then(() => clients.claim())));
@@ -9,10 +9,26 @@ self.addEventListener('fetch', e => {
 });
 // Aviso enviado por el servicio: llega sin contenido; el texto depende de quién use este móvil
 const apunte = k => caches.open('avisos-rol').then(c => c.match(k)).then(r => r ? r.text() : '');
-self.addEventListener('push', e => e.waitUntil(Promise.all([apunte('./rol'), apunte('./parada')]).then(([rol, parada]) => {
-  const [titulo, body, tag] = rol === 'inspector'
-    ? parada ? ['Elección parada', 'El sistema está parado y hay turnos libres. Pulsa Inicio en Gestión.', 'parada'] : ['Turno elegido', 'Hay turnos por apuntar en el cuadrante del Drive. Míralo en Gestión.', 'apuntar']
-    : ['Te toca elegir turno', 'Abre la Bolsa de extras para coger un turno o renunciar.', 'turno'];
-  return self.registration.showNotification(titulo, { body, icon:'icon-192.png', tag, renotify:true });
-})));
+// Lo único público de la base: cuándo se mandó el resumen y cuándo hubo un error (sin nombres ni datos)
+const AVISO = 'https://bolsa-extras-bbec4-default-rtdb.europe-west1.firebasedatabase.app/aviso.json';
+const anota = (k, v) => caches.open('avisos-rol').then(c => c.put(k, new Response(String(v))));
+async function queAviso() {
+  const [rol, parada] = await Promise.all([apunte('./rol'), apunte('./parada')]);
+  const av = await fetch(AVISO, { cache:'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null) || {};
+  if (rol === 'inspector') {
+    if (av.error && av.error > Number(await apunte('./errorVisto')) && Date.now() - av.error < 432e5) {
+      await anota('./errorVisto', av.error);
+      return ['Error de datos', 'Un agente ha marcado un error en su resumen. Míralo en Gestión.', 'revision'];
+    }
+    return parada ? ['Elección parada', 'El sistema está parado y hay turnos libres. Pulsa Inicio en Gestión.', 'parada'] : ['Turno elegido', 'Hay turnos por apuntar en el cuadrante del Drive. Míralo en Gestión.', 'apuntar'];
+  }
+  const hoy = new Date();
+  if (av.resumen && hoy.getDate() === 1 && await apunte('./resumenVisto') !== av.resumen) {
+    await anota('./resumenVisto', av.resumen);
+    return ['Resumen del mes disponible', 'Abre la Bolsa de extras para revisarlo y dar el visto bueno.', 'resumen'];
+  }
+  return ['Te toca elegir turno', 'Abre la Bolsa de extras para coger un turno o renunciar.', 'turno'];
+}
+self.addEventListener('push', e => e.waitUntil(queAviso().then(([titulo, body, tag]) =>
+  self.registration.showNotification(titulo, { body, icon:'icon-192.png', tag, renotify:true }))));
 self.addEventListener('notificationclick', e => { e.notification.close(); e.waitUntil(clients.matchAll({type:'window'}).then(w => w[0] ? w[0].focus() : clients.openWindow('./'))); });

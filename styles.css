@@ -232,3 +232,10 @@ dialog form>p b{font-size:18px}
 .pz .bt{display:flex;gap:8px;margin-top:10px}.pz .bt button{flex:1;border-radius:999px;padding:9px;font-size:13px}
 #concepto label[hidden]{display:none}
 .pz{display:block;width:100%}.pz .bt{width:100%}
+
+/* v6.5: visto bueno del mes */
+dialog .toda{width:100%;margin-top:10px}
+dialog textarea{width:100%;box-sizing:border-box}
+.cuenta{margin:12px 0}
+.si{color:#3ddc84}.mal{color:#ff6b6b}.falta{color:#f0c45c}
+.estado{white-space:nowrap}

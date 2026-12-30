@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '6.4';
+const VERSION = '6.5';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -115,12 +115,14 @@ function motivo(e, a, o, autorizado) {
 const completar = v => ({ ...inicial(), ...v, ...(v?.reparto || {}), ofertas:v?.reparto?.ofertas || {}, cambios:v?.cambios || {} });
 const REPARTO = ['ofertas','turno','pasadas','volver','log','desde'];
 // Fuera de «bolsa»: cada rama tiene sus propios permisos de lectura
-const extra = { tarifas:null, precios:null, conceptos:{}, drive:null };
+const extra = { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, aviso:null };
 const dato = k => EN_LINEA ? extra[k] : estado?.[k];
 const clave = a => a.replace('-', '').toLowerCase();
 let ponerDato = (ruta, valor) => guardar(e => {
   const [rama, quien, id] = ruta.split('/');
   if (rama === 'conceptos') { e.conceptos ||= {}; e.conceptos[quien] ||= {}; if (valor) e.conceptos[quien][id] = valor; else delete e.conceptos[quien][id]; }
+  else if (rama === 'revision') { e.revision ||= {}; (e.revision[quien] ||= {})[id] = valor; }
+  else if (rama === 'aviso') (e.aviso ||= {})[quien] = valor;
   else if (rama === 'privado') e.precios = valor; else e[rama] = valor;
 });
 
@@ -195,7 +197,7 @@ async function conectar() {
     cambiarClave = clave => au.updatePassword(auth.currentUser, clave);
     au.onAuthStateChanged(auth, async user => {
       dejar?.(); dejar = null; dejarMotivos?.(); dejarMotivos = null; motivos = {};
-      dejarExtra.forEach(f => f()); dejarExtra = []; Object.assign(extra, { tarifas:null, precios:null, conceptos:{}, drive:null });
+      dejarExtra.forEach(f => f()); dejarExtra = []; Object.assign(extra, { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined });
       if (!user) { $('#modo').textContent = 'Sin sesión'; return pantallaAcceso((c, p) => au.signInWithEmailAndPassword(auth, c, p)); }
       const n = user.email.split('@')[0];
       yo = n === 'gestor' || n === 'inspector' ? n.toUpperCase() : 'A-' + n.slice(1);
@@ -213,7 +215,11 @@ async function conectar() {
         oir('privado/precios', v => extra.precios = v);
         oir('conceptos', v => extra.conceptos = v || {});
         oir('drive', v => extra.drive = v);
-      } else oir('conceptos/' + n, v => extra.conceptos = { [n]:v || {} });
+        oir('revision', v => extra.revision = v || {});
+      } else {
+        oir('conceptos/' + n, v => extra.conceptos = { [n]:v || {} });
+        oir('revision/' + n, v => extra.revision = { [n]:v || {} });
+      }
       $('#modo').textContent = 'Online · sincronizado';
       if ('Notification' in window && Notification.permission === 'granted') activarAvisos();
     });
@@ -586,7 +592,8 @@ const vistas = {
         + plegable('finales', 'star', 'Puntos finales del mes', 'Total de cada agente', seccionFinales())
         + plegable('log', 'clk', 'Historial', 'Últimos movimientos', ((estado.log || []).map(l => `<div class="linea">${esc(l.texto)}<div class="mu">${new Date(l.t).toLocaleString('es-ES', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })}</div></div>`).join('') || '<p class="mu">Todavía no hay movimientos.</p>') + ((estado.log || []).length ? '<div class="botones"><button data-a="borrarlog">Borrar historial</button></div>' : '')))
       + '<h6>IMPORTES</h6>' + caja(plegable('precios', 'euro', 'Precios', dato('tarifas')?.A ? 'Turno de 8 h · hora' : 'Sin poner: no se pueden sacar informes', panelPrecios())
-        + plegable('conceptos', 'mas', 'Añadir a un funcionario', 'Sale en su PDF, Word y Excel', conceptos))
+        + plegable('conceptos', 'mas', 'Añadir a un funcionario', 'Sale en su PDF, Word y Excel', conceptos)
+        + plegable('revision', 'star', 'Visto bueno del mes', 'Quién ha revisado su resumen', panelRevision()))
       + '<h6>HERRAMIENTAS</h6>' + caja(plegable('avisos', 'msg', 'Avisos por WhatsApp', 'Mensaje ya escrito', `<p class="mu">${esc(texto)}</p><div class="botones"><a class="boton pri" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(texto)}">Avisar del turno</a><a class="boton" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(resumen)}">Enviar turnos libres</a></div>`)
         + plegable('excel', 'up', 'Importar cuadrante', 'Desde el Excel 7x7', `<p class="mu">Elige el archivo .xlsx. Sustituye las casillas de los días que traiga; los turnos asignados en la app se mantienen. No se guardan los motivos de baja.</p><input type="file" id="excel" accept=".xlsx">`)
         + plegable('copia', 'dl', 'Copia de seguridad', 'Guardar los datos en un archivo', `<p class="mu">Incluye turnos, puntos, cuadrante, avisos, motivos, precios y conceptos. Tiene datos de los compañeros: guárdalo en el Drive oficial.</p><button class="pri" data-a="copia">Descargar copia</button>`)
@@ -988,6 +995,91 @@ function pintar() {
   const clave_ = leToca() + '|' + libres().length + '|' + estado.turno;
   if (!estado.parada && leToca() === yo && clave_ !== ultimoAvisado) notificar('Te toca elegir turno', `Quedan ${libres().length} servicios libres`);
   ultimoAvisado = clave_;
+  revisionMensual();
+}
+
+// ---------- Visto bueno del mes ----------
+// Desde el día 1 (a las 06:10, cuando ya ha terminado la última noche) cada agente revisa el mes anterior.
+// La respuesta solo la ven él y el inspector. «Más tarde» la vuelve a sacar al abrir otra vez la app.
+const PRIMER_MES = '2026-12';
+let revisionPospuesta = false, oculta = 0, mesRevision = '';
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) oculta = Date.now();
+  else if (oculta && Date.now() - oculta > 60000) { revisionPospuesta = false; pintar(); }
+});
+function mesAnterior() {
+  const d = new Date();
+  d.setDate(1); d.setHours(12); d.setMonth(d.getMonth() - 1);
+  return claveMes(d);
+}
+const soloMes = m => new Date(m + '-15T12:00').toLocaleDateString('es-ES', { month:'long' });
+const respuestaDe = (a, mes) => (EN_LINEA ? extra.revision : estado?.revision)?.[clave(a)]?.[mes];
+const hayIngresos = g => g.turnos.length || g.especiales.length || g.jefaturas.length || g.conceptos.length;
+const euros = v => v.toLocaleString('es-ES', { minimumFractionDigits:2, maximumFractionDigits:2, useGrouping:'always' }) + ' €';
+
+// Ventana propia: acciones por data-h; si se cierra sin contestar queda para la próxima vez
+function hoja(html, acciones) {
+  const h = $('#hoja');
+  h.innerHTML = `<form method="dialog">${html}</form>`;
+  h.onclick = ev => {
+    const q = ev.target.closest('[data-h]')?.dataset.h;
+    if (ev.target === h) return h.close();
+    if (!q) return;
+    ev.preventDefault();
+    if (acciones[q]) acciones[q](); else h.close();
+  };
+  h.open || h.showModal();
+  document.activeElement?.blur?.();
+}
+function revisionMensual() {
+  if (revisionPospuesta || !estado || !AGENTES.includes(yo) || $('#hoja').open || !dato('tarifas')?.A) return;
+  if (EN_LINEA && extra.revision === undefined) return;
+  const ahora = new Date(), mes = mesAnterior();
+  if (mes < PRIMER_MES || (ahora.getDate() === 1 && ahora.getHours() * 60 + ahora.getMinutes() < 370)) return;
+  if (respuestaDe(yo, mes) || !hayIngresos(datosDe(yo, mes))) return;
+  revisionPospuesta = true;
+  leer('pdfVisto:' + yo) === mes ? pasoRespuesta(mes) : pasoResumen(mes);
+}
+const verPdf = mes => { escribir('pdfVisto:' + yo, mes); informe('pdf', mes); pasoRespuesta(mes); };
+const pasoResumen = mes => hoja(`<p><b>Resumen de ${soloMes(mes)} disponible</b></p><p>Revisa tus servicios antes de dar el visto bueno.</p>
+  <button type="button" class="pri toda" data-h="pdf">Ver mi PDF</button><button type="button" class="toda" data-h="luego">Más tarde</button>`, { pdf:() => verPdf(mes) });
+const pasoRespuesta = mes => hoja(`<p><b>¿Están bien los datos de ${soloMes(mes)}?</b></p><p>Total del mes: ${euros(datosDe(yo, mes).total)}</p>
+  <div class="botones"><button type="button" data-h="error">✕ Error de datos</button><button type="button" class="verde" data-h="bien">✓ Datos bien</button></div>
+  <button type="button" class="toda" data-h="pdf">Ver PDF otra vez</button><button type="button" class="toda" data-h="luego">Más tarde</button>`,
+  { pdf:() => verPdf(mes), bien:() => pasoBien(mes), error:() => pasoError(mes) });
+const pasoBien = mes => hoja(`<p><b>¿Confirmas que los datos están bien?</b></p><p>El inspector verá que ${yo} ha revisado ${soloMes(mes)}.</p>
+  <div class="botones"><button type="button" data-h="no">Cancelar</button><button type="button" class="pri" data-h="si">Aceptar</button></div>`,
+  { no:() => pasoRespuesta(mes), si:() => responder(mes, true, '') });
+const pasoError = (mes, escrito = '') => hoja(`<p><b>Error de datos</b></p><p>Escribe qué no cuadra.</p><textarea rows="3" maxlength="300" id="queFalla">${esc(escrito)}</textarea>
+  <div class="botones"><button type="button" data-h="no">Cancelar</button><button type="button" class="pri" data-h="si">Aceptar</button></div>`,
+  { no:() => pasoRespuesta(mes), si:() => {
+    const texto = $('#queFalla').value.trim();
+    if (!texto) return alert('Escribe qué no cuadra.');
+    responder(mes, false, texto);
+  } });
+async function responder(mes, ok, texto) {
+  const total = datosDe(yo, mes).total;
+  $('#hoja').close();
+  await ponerDato(`revision/${clave(yo)}/${mes}`, { ok, texto, total, t:Date.now() });
+  if (!ok) { await ponerDato('aviso/error', Date.now()); if (EN_LINEA) avisar('INSPECTOR'); }
+}
+
+// Apartado de Gestión: quién ha contestado cada mes
+function panelRevision() {
+  const ultimo = mesAnterior();
+  if (ultimo < PRIMER_MES) return '<p class="mu">La revisión de diciembre se abre el 1 de enero.</p>';
+  const meses = [];
+  for (let m = ultimo; m >= PRIMER_MES && meses.length < 24;) {
+    meses.push(m);
+    const d = new Date(m + '-15T12:00'); d.setMonth(d.getMonth() - 1); m = claveMes(d);
+  }
+  const mes = meses.includes(mesRevision) ? mesRevision : ultimo;
+  const lista_ = AGENTES.map(a => ({ a, r:respuestaDe(a, mes), hay:hayIngresos(datosDe(a, mes)) })).filter(x => x.r || x.hay);
+  const bien = lista_.filter(x => x.r?.ok).length, mal = lista_.filter(x => x.r && !x.r.ok).length;
+  const cuando = t => new Date(t).toLocaleString('es-ES', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
+  return `<label class="campo ancho"><span>Mes</span><select name="mesrev">${meses.map(m => `<option value="${m}" ${m === mes ? 'selected' : ''}>${nombreMes(m)}</option>`).join('')}</select></label>`
+    + (lista_.length ? `<p class="cuenta"><b class="si">${bien} bien</b> · <b class="mal">${mal} ${mal === 1 ? 'error' : 'errores'}</b> · <b class="falta">${lista_.length - bien - mal} ${lista_.length - bien - mal === 1 ? 'pendiente' : 'pendientes'}</b></p>` : '<p class="mu">Ningún agente tiene ingresos ese mes.</p>')
+    + lista_.map(({ a, r }) => `<div class="fila linea"><div><b>${a}</b><div class="mu">${!r ? 'No ha contestado' : r.ok ? cuando(r.t) : `«${esc(r.texto)}» · ${cuando(r.t)}`}</div></div><b class="estado ${!r ? 'falta' : r.ok ? 'si' : 'mal'}">${!r ? 'Pendiente' : r.ok ? '✓ Datos bien' : '✕ Error de datos'}</b></div>`).join('');
 }
 
 $('#yo').innerHTML = AGENTES.map(a => `<option ${a === yo ? 'selected' : ''}>${a}</option>`).join('') + Object.entries(JEFES).map(([v, t]) => `<option value="${v}" ${yo === v ? 'selected' : ''}>${t}</option>`).join('');
@@ -1131,6 +1223,7 @@ $('#vista').onclick = async e => {
 };
 
 $('#vista').addEventListener('change', e => { if (e.target.name === 'anio') { anioSel = e.target.value; e.target.blur(); pintar(); } });
+$('#vista').addEventListener('change', e => { if (e.target.name === 'mesrev') { mesRevision = e.target.value; e.target.blur(); pintar(); } });
 $('#vista').oninput = e => {
   if (e.target.id === 'buscar') {
     filtro = e.target.value;
