@@ -1,4 +1,4 @@
-const CACHE = 'bolsa-v6.10';
+const CACHE = 'bolsa-v6.11';
 const FICHEROS = ['./','index.html','styles.css','app.js','importar.js','informes.js','config.js','manifest.webmanifest','icon-192.png','icon-512.png','escudo.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHEROS.map(f => new Request(f, { cache:'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('bolsa-') && x !== CACHE).map(x => caches.delete(x)))).then(() => clients.claim())));
@@ -21,7 +21,7 @@ async function movil() {
 async function queAviso() {
   const [rol, parada] = await Promise.all([apunte('./rol'), apunte('./parada')]);
   const av = await fetch(AVISO, { cache:'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null) || {};
-  if (rol === 'inspector') {
+  if (rol === 'inspector' || rol === 'j1') {
     if (av.error && av.error > Number(await apunte('./errorVisto')) && Date.now() - av.error < 432e5) {
       await anota('./errorVisto', av.error);
       return ['Error de datos', 'Un agente ha marcado un error en su resumen. Míralo en Gestión.', 'revision'];
