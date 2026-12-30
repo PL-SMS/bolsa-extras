@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '6.6';
+const VERSION = '6.7';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -1067,6 +1067,49 @@ const cierreDe = (a, mes) => (EN_LINEA ? extra.cierres : estado?.cierres)?.[clav
 const cerrado = (a, mes, g = datosDe(a, mes)) => { const c = cierreDe(a, mes); return !!c && g.keys.every(k => (c.ids || []).includes(k)); };
 const mesDe = t => claveMes(new Date(t));
 const respuestas = a => (EN_LINEA ? extra.revision : estado?.revision)?.[clave(a)] || {};
+// ---- Qué ha cambiado desde que el agente contestó (o desde el cierre) ----
+// Con la respuesta se guarda qué turno ordinario tenía cada día. Nunca el motivo de una ausencia
+function cuadranteDe(a, mes) {
+  const [anio, m] = mes.split('-').map(Number), dias = {};
+  for (let d = 1; d <= new Date(anio, m, 0).getDate(); d++) {
+    const dd = String(d).padStart(2, '0'), k = casilla(a, `${mes}-${dd}`);
+    dias['d' + dd] = [k.c, k.c2].filter(c => ['M', 'T', 'N', 'MT', 'OF'].includes(c)).join('+');
+  }
+  return dias;
+}
+const nomTurno = v => v.split('+').map(c => ({ M:'mañana', T:'tarde', N:'noche', MT:'10 a 18 h', OF:'mañana' })[c]).join(' y ');
+const diaLargo = f => new Date(f + 'T12:00').toLocaleDateString('es-ES', { weekday:'long', day:'numeric', month:'long' }).replace(',', '');
+const diaBreve = f => mayus(new Date(f + 'T12:00').toLocaleDateString('es-ES', { weekday:'short', day:'numeric', month:'short' }).replace(/[.,]/g, ''));
+// Una entrada por día afectado: { fecha, turnos:[antes, ahora] o null, frases }. Sin importes
+function cambiosDesde(a, mes, previo, g = datosDe(a, mes)) {
+  if (!previo?.ids && !previo?.cua) return [];
+  const antes = previo.ids || [], fuera = antes.filter(k => !g.keys.includes(k)), nuevas = g.keys.filter(k => !antes.includes(k));
+  if (!fuera.length && !nuevas.length) return [];
+  const conceptos = dato('conceptos')?.[clave(a)] || {}, dias = {};
+  const apunta = (k, quitado) => {
+    const c = k.startsWith('c_') ? conceptos[k.slice(2)] : null;
+    const [tipo, f, turno] = k.split('_'), fecha = k.startsWith('c_') ? c?.fecha || '' : f;
+    const que = tipo === 'j' || c?.texto === IMPORTES.jef[2] ? 'jefatura de servicio' : tipo === 'e' ? 'especial consideración'
+      : tipo === 'x' ? `turno extra de ${TURNOS[turno].toLowerCase()}` : c ? c.texto : 'un concepto añadido por el inspector';
+    const d = dias[fecha] ||= { fuera:[], nuevas:[] };
+    d[quitado ? 'fuera' : 'nuevas'].push(que);
+  };
+  fuera.forEach(k => apunta(k, true)); nuevas.forEach(k => apunta(k, false));
+  const ahora = previo.cua ? cuadranteDe(a, mes) : null;
+  return Object.keys(dias).sort().map(fecha => {
+    const d = dias[fecha], k = 'd' + fecha.slice(8);
+    const turnos = fecha && ahora && (previo.cua[k] || '') !== ahora[k] ? [previo.cua[k] || '', ahora[k]] : null;
+    const frases = [...d.fuera.filter(q => !d.nuevas.includes(q)).map(q => `Ya no lleva ${q}.`), ...d.nuevas.filter(q => !d.fuera.includes(q)).map(q => `Se añade ${q}.`)];
+    return { fecha, turnos, frases };
+  }).filter(x => x.turnos || x.frases.length);
+}
+const fraseTurnos = ([antes, ahora]) => antes && ahora ? `has pasado del turno de ${nomTurno(antes)} al de ${nomTurno(ahora)}.`
+  : antes ? `ya no consta tu turno de ${nomTurno(antes)}.` : `ahora consta tu turno de ${nomTurno(ahora)}.`;
+// Lo que se le enseña al agente
+const notaDe = lista => lista.map(x => ({ dia:x.fecha ? mayus(diaLargo(x.fecha)) : '', turno:x.turnos ? fraseTurnos(x.turnos) : '', resto:x.frases.join(' ') }));
+// Lo que ve el inspector en su lista
+const notaBreve = lista => lista.map(x => `${x.fecha ? diaBreve(x.fecha) + ': ' : ''}${x.turnos?.every(Boolean) ? `de ${nomTurno(x.turnos[0])} a ${nomTurno(x.turnos[1])}` : x.frases.join(' ')}`).join(' · ');
+const haCambiado = (a, mes, r, g) => r?.ok !== undefined && (!!r.cambiado || cambiosDesde(a, mes, r, g).length > 0);
 const marcaPdf = mes => mes + ':' + (respuestaDe(yo, mes)?.corregido || '');
 function revisionMensual() {
   if (revisionPospuesta || !estado || !AGENTES.includes(yo) || $('#hoja').open || !dato('tarifas')?.A) return;
@@ -1085,8 +1128,13 @@ function revisionMensual() {
   leer('pdfVisto:' + yo) === marcaPdf(mes) ? pasoRespuesta(mes) : pasoResumen(mes);
 }
 const verPdf = mes => { escribir('pdfVisto:' + yo, marcaPdf(mes)); informe('pdf', mes); pasoRespuesta(mes); };
-const pasoResumen = mes => hoja(`<p><b>Resumen de ${soloMes(mes)} ${respuestaDe(yo, mes)?.corregido ? 'corregido' : 'disponible'}</b></p><p>Revisa tus servicios antes de dar el visto bueno.</p>
+const pasoResumen = mes => hoja(`<p><b>Resumen de ${soloMes(mes)} ${respuestaDe(yo, mes)?.corregido ? 'corregido' : 'disponible'}</b></p>${cuerpoAviso(respuestaDe(yo, mes))}
   <button type="button" class="pri toda" data-h="pdf">Ver mi PDF</button><button type="button" class="toda" data-h="luego">Más tarde</button>`, { pdf:() => verPdf(mes) });
+function cuerpoAviso(r) {
+  const nota = Object.values(r?.nota || {});
+  if (!nota.length) return '<p>Revisa tus servicios antes de dar el visto bueno.</p>';
+  return `<p class="mu">${nota.some(n => n.turno) ? 'Ha cambiado el cuadrante' : 'Ha cambiado tu resumen'}:</p>${nota.map(n => `<p>${n.dia ? `<b>${esc(n.dia)}:</b> ` : ''}${esc(n.turno || n.resto || '')}</p>${n.turno && n.resto ? `<p class="mu">${esc(n.resto)}</p>` : ''}`).join('')}`;
+}
 const pasoRespuesta = mes => hoja(`<p><b>¿Están bien los datos de ${soloMes(mes)}?</b></p><p>Total del mes: ${euros(datosDe(yo, mes).total)}</p>
   <div class="botones"><button type="button" data-h="error">✕ Error de datos</button><button type="button" class="verde" data-h="bien">✓ Datos bien</button></div>
   <button type="button" class="toda" data-h="pdf">Ver PDF otra vez</button><button type="button" class="toda" data-h="luego">Más tarde</button>`,
@@ -1102,9 +1150,9 @@ const pasoError = (mes, escrito = '') => hoja(`<p><b>Error de datos</b></p><p>Es
     responder(mes, false, texto);
   } });
 async function responder(mes, ok, texto) {
-  const total = datosDe(yo, mes).total;
+  const g = datosDe(yo, mes), total = g.total;
   $('#hoja').close();
-  await ponerDato(`revision/${clave(yo)}/${mes}`, { ok, texto, total, t:Date.now() });
+  await ponerDato(`revision/${clave(yo)}/${mes}`, { ok, texto, total, t:Date.now(), ids:g.keys, cua:cuadranteDe(yo, mes) });
   if (!ok) { await ponerDato('aviso/error', Date.now()); if (EN_LINEA) avisar('INSPECTOR'); }
 }
 
@@ -1133,14 +1181,16 @@ function sePuedeCerrar(mes) {
 }
 const corto = t => new Date(t).toLocaleString('es-ES', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
 function filaCierre(mes, x) {
-  const { a, g, r, c } = x, mando = a[0] !== 'A', mal = r?.ok === false, bien = r?.ok === true && !r.cambiado;
+  const { a, g, r, c } = x, mando = a[0] !== 'A', mal = r?.ok === false, cambiado = haCambiado(a, mes, r, g), bien = r?.ok === true && !cambiado;
+  // Lo cambiado desde que contestó; si no contestó, desde el cierre
+  const lista = cambiosDesde(a, mes, r?.ok !== undefined ? r : c, g);
   const estado_ = x.cerrado ? ['cerrada', mal ? '🔒 Cerrado · con error' : '🔒 Cerrado']
     : mando ? ['falta', 'Por cerrar'] : mal ? ['mal', '✕ Error'] : bien ? ['si', '✓ Datos bien']
-    : r?.cambiado ? ['falta', 'Cambiado · sin avisar'] : ['falta', r?.corregido ? 'Avisado' : 'Pendiente'];
-  const detalle = [mal ? `«${esc(r.texto)}»` : '', x.cerrado ? `Cerrado el ${corto(c.t)}` : c ? '<b class="falta">Ingresos nuevos: cierre anulado</b>' : mando ? 'Mando · sin app' : '', euros(g.total)].filter(Boolean).join(' · ');
+    : cambiado ? ['falta', 'Cambiado · sin avisar'] : ['falta', r?.corregido ? 'Avisado' : 'Pendiente'];
+  const detalle = [mal ? `«${esc(r.texto)}»` : '', x.cerrado ? `Cerrado el ${corto(c.t)}` : c ? '<b class="falta">Ingresos nuevos: cierre anulado</b>' : mando ? 'Mando · sin app' : '', esc(notaBreve(lista)), euros(g.total)].filter(Boolean).join(' · ');
   const boton = (accion, texto, clase = '') => `<button type="button" class="${clase}" data-a="${accion}" data-quien="${a}" data-mes="${mes}">${texto}</button>`;
   const botones = x.cerrado ? boton('reabrir', 'Reabrir')
-    : (!mando && r && (mal || r.cambiado) ? boton('corregido', 'Corregido: avisar') : '') + (sePuedeCerrar(mes) ? boton('cerrarmes', '🔒 Cerrar mes', 'pri') : '');
+    : (!mando && r && (mal || cambiado) ? boton('corregido', 'Corregido: avisar') : '') + (sePuedeCerrar(mes) ? boton('cerrarmes', '🔒 Cerrar mes', 'pri') : '');
   return `<div class="linea"><div class="fila"><div><b>${a}</b><div class="mu">${detalle}</div></div><b class="estado ${estado_[0]}">${estado_[1]}</b></div>${botones ? `<div class="acc">${botones}</div>` : ''}</div>`;
 }
 function panelRevision() {
@@ -1302,13 +1352,14 @@ $('#vista').onclick = async e => {
     const { quien, mes } = t.dataset, m = soloMes(mes), ruta = `${clave(quien)}/${mes}`;
     if (a === 'reabrir') return confirmar(`¿Seguro que quieres reabrir ${m} de ${quien}?`, 'Se podrá volver a añadir y eliminar.', () => ponerDato('cierres/' + ruta, null));
     if (a === 'corregido') return confirmar(`¿Avisar a ${quien}?`, `Le volverá a salir ${m} para que lo revise y dé el visto bueno.`, async () => {
-      await ponerDato('revision/' + ruta, { corregido:Date.now() });
+      const r = respuestaDe(quien, mes), nota = r?.ok !== undefined ? notaDe(cambiosDesde(quien, mes, r)) : [];
+      await ponerDato('revision/' + ruta, { corregido:Date.now(), ...(nota.length ? { nota } : {}) });
       if (!avisarCorregido) return;
       try { if (!(await avisarCorregido(quien) > 0)) alert(`${quien} no tiene avisos activados en el móvil: le saldrá la ventana al abrir la app.`); }
       catch (err) { console.error(err); alert('No se ha podido enviar la notificación. Le saldrá la ventana al abrir la app.'); }
     });
-    const g = datosDe(quien, mes), r = respuestaDe(quien, mes), sinVb = quien[0] === 'A' && !(r?.ok === true && !r.cambiado);
-    const porque = r?.ok === false ? 'Tiene un error sin confirmar.' : r?.cambiado ? 'Sus datos han cambiado desde que contestó.' : mes === hoyMes() ? 'El mes no ha terminado y todavía no lo ha revisado.' : 'No ha contestado.';
+    const g = datosDe(quien, mes), r = respuestaDe(quien, mes), cambiado = haCambiado(quien, mes, r, g), sinVb = quien[0] === 'A' && !(r?.ok === true && !cambiado);
+    const porque = r?.ok === false ? 'Tiene un error sin confirmar.' : cambiado ? 'Sus datos han cambiado desde que contestó.' : mes === hoyMes() ? 'El mes no ha terminado y todavía no lo ha revisado.' : 'No ha contestado.';
     return confirmar(sinVb ? `${quien} no ha dado el visto bueno` : `¿Cerrar ${m} de ${quien}?`, sinVb ? `${porque} ¿Cerrar ${m} igualmente?` : `Total: ${euros(g.total)}. No se podrá cambiar sin reabrirlo.`,
       () => ponerDato('cierres/' + ruta, { t:Date.now(), ids:g.keys, total:g.total, sinVb }));
   }
