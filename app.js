@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '6.15';
+const VERSION = '6.16';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -655,7 +655,7 @@ const vistas = {
     <h3>Este móvil</h3>${EN_LINEA ? avisos : ''}${fila('Probar aviso', 'Manda una notificación a este móvil', 'probaraviso')}${fila('Tamaño de letra', 'Normal · Grande · Muy grande', 'letra', letra()[0] + ' ›')}${fila('Actualizar la app', `Versión ${VERSION}`, 'actualizar')}${fila('Instalar en el móvil', 'Cómo ponerla en la pantalla de inicio', 'instalar')}
     <h3>Ayuda</h3>${enlace(yo === 'J1' ? 'manual-jefe.pdf' : jefe ? 'manual-inspector.pdf' : 'manual-agente.pdf', 'Manual de uso', jefe ? TRATO[yo] : 'Agente')}${sec('ayuda', 'Cómo funciona', 'Turnos, puntos y avisos', lineas([
       ['Quién elige', 'Primero quien tiene más puntos. A igualdad, el número de agente más bajo.'],
-      ['Cuando te toca', 'Pulsa «Me lo quedo» y Aceptar, o «Renuncio esta vez» para que pase al siguiente. Tienes 24 horas para elegir. Si no contestas, a las 24 horas pasa solo al siguiente (si vencen de noche, a las 8:00). Si la elección está parada, nadie puede elegir hasta que se reanude.'],
+      ['Cuando te toca', 'Pulsa «Me lo quedo» y Aceptar, o «Renuncio esta vez» para que pase al siguiente. Tienes 24 horas para elegir. Si no contestas, a las 24 horas pasa solo al siguiente, sea la hora y el día que sea. Si la elección se para, el reloj se detiene y sigue donde estaba al reanudar. Si la elección está parada, nadie puede elegir hasta que se reanude.'],
       ['Turno bloqueado', 'No se puede coger si estás ausente, si ya trabajas ese turno si ya doblas ese día o si no hay descanso (noche seguida de mañana). Mañana y noche del mismo día sí se puede, si no sales de noche esa mañana. El descanso solo lo puede saltar el inspector con autorización del jefe.'],
       ['Cuadrante', 'Los agentes solo lo consultan. Los turnos extra salen en rojo.'],
       ['Avisos', 'Actívalos en esta pantalla, en cada móvil. Al cerrar sesión dejan de llegar.']]))}
@@ -1153,14 +1153,10 @@ const ico = k => `<i class="ico"><svg viewBox="0 0 24 24">${ICONOS[k]}</svg></i>
 const caja = html => `<div class="box">${html}</div>`;
 const fila = (i, t, sub, der = '') => `<div class="r">${ico(i)}<div class="t"><b>${t}</b><small>${sub}</small></div>${der}</div>`;
 const plegable = (id, i, t, sub, html) => `<details class="fold" data-sec="${id}" ${abiertas.has(id) ? 'open' : ''}><summary class="r">${ico(i)}<div class="t"><b>${t}</b><small>${sub}</small></div><span class="go">›</span></summary><div class="cont">${html}</div></details>`;
-// El salto automático (script) solo actúa de 8:00 a 22:00: se enseña la hora en que de verdad salta
-const finPlazo = desde => {
-  const d = new Date(desde + 864e5);
-  if (d.getHours() >= 22) d.setDate(d.getDate() + 1);
-  if (d.getHours() >= 22 || d.getHours() < 8) d.setHours(8, 0, 0, 0);
-  return d;
-};
-const plazo = () => estado.desde ? finPlazo(estado.desde).toLocaleString('es-ES', { weekday:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }) : '';
+// Stop pausa el reloj: lo ya consumido de las 24 horas se conserva al reanudar
+const consumido = e => e.parada && e.desde ? Math.max(0, e.parada - e.desde) : 0;
+const textoHoras = ms => { const min = Math.round(ms / 6e4); return `${Math.floor(min / 60)} h ${min % 60} min`; };
+const plazo = () => estado.desde ? new Date(estado.desde + 864e5).toLocaleString('es-ES', { weekday:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }) : '';
 
 function pintar() {
   if (!estado) return;
@@ -1612,7 +1608,7 @@ $('#vista').onclick = async e => {
   const { a, id } = t.dataset;
   if (a === 'detalle') { desplegado = desplegado === t.dataset.k ? '' : t.dataset.k; return pintar(); }
   if (a === 'parar' && gestor()) return confirmar('¿Parar la elección de turnos?', 'Nadie podrá elegir hasta que pulses Inicio.', () => guardar(est => { est.parada = Date.now(); anota(est, 'Elección de turnos parada'); }), '■ Parar', 'rojo');
-  if (a === 'reanudar' && gestor()) return confirmar('¿Reanudar la elección?', leToca() ? `Le vuelve a tocar a ${leToca()}, con 24 horas completas.` : 'No hay turnos pendientes de elegir.', () => guardar(est => { est.parada = 0; est.desde = Date.now(); anota(est, 'Elección de turnos reanudada'); }), '▶ Reanudar', 'verde');
+  if (a === 'reanudar' && gestor()) return confirmar('¿Reanudar la elección?', leToca() ? `Le vuelve a tocar a ${leToca()}. Le quedan ${textoHoras(864e5 - consumido(estado))}.` : 'No hay turnos pendientes de elegir.', () => guardar(est => { est.desde = Date.now() - consumido(est); est.parada = 0; anota(est, 'Elección de turnos reanudada'); }), '▶ Reanudar', 'verde');
   if (a === 'comprobar' && gestor()) return t.dataset.p === 'anio' ? comprobar(String(new Date().getFullYear())) : elegirMes();
   if (a === 'quitarconcepto' && gestor()) {
     const { quien, fecha, texto } = t.dataset;
