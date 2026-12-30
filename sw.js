@@ -1,4 +1,4 @@
-const CACHE = 'bolsa-v6.11';
+const CACHE = 'bolsa-v6.12';
 const FICHEROS = ['./','index.html','styles.css','app.js','importar.js','informes.js','config.js','manifest.webmanifest','icon-192.png','icon-512.png','escudo.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHEROS.map(f => new Request(f, { cache:'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('bolsa-') && x !== CACHE).map(x => caches.delete(x)))).then(() => clients.claim())));
@@ -19,6 +19,8 @@ async function movil() {
   return [...h.slice(0, 12)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 async function queAviso() {
+  const prueba = Number(await apunte('./prueba'));
+  if (prueba && Date.now() - prueba < 12e4) { await anota('./prueba', 0); return ['Aviso de prueba', 'Los avisos llegan bien a este móvil.', 'prueba']; }
   const [rol, parada] = await Promise.all([apunte('./rol'), apunte('./parada')]);
   const av = await fetch(AVISO, { cache:'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null) || {};
   if (rol === 'inspector' || rol === 'j1') {
@@ -27,6 +29,11 @@ async function queAviso() {
       return ['Error de datos', 'Un agente ha marcado un error en su resumen. Míralo en Gestión.', 'revision'];
     }
     return parada ? ['Elección parada', 'El sistema está parado y hay turnos libres. Pulsa Inicio en Gestión.', 'parada'] : ['Turno elegido', 'Hay turnos por apuntar en el cuadrante del Drive. Míralo en Gestión.', 'apuntar'];
+  }
+  const citado = av.citacion?.[await movil()];
+  if (citado && citado > Number(await apunte('./citacionVista')) && Date.now() - citado < 432e5) {
+    await anota('./citacionVista', citado);
+    return ['Nueva citación', 'Abre la Bolsa de extras para verla y pulsar Recibido.', 'citacion'];
   }
   // El inspector ha corregido los datos de este móvil: la marca va por móvil, sin nombres
   const corregido = av.corregido?.[await movil()];

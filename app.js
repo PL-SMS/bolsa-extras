@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '6.11';
+const VERSION = '6.12';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -118,10 +118,10 @@ function motivo(e, a, o, autorizado) {
 const completar = v => ({ ...inicial(), ...v, ...(v?.reparto || {}), ofertas:v?.reparto?.ofertas || {}, cambios:v?.cambios || {} });
 const REPARTO = ['ofertas','turno','pasadas','volver','log','desde'];
 // Fuera de «bolsa»: cada rama tiene sus propios permisos de lectura
-const extra = { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, aviso:null };
+const extra = { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, aviso:null };
 const dato = k => EN_LINEA ? extra[k] : estado?.[k];
 const clave = a => a.replace('-', '').toLowerCase();
-let avisarCorregido = null;
+let avisarCorregido = null, avisarCitacion = null, probarAviso = null;
 let ponerDato = (ruta, valor) => guardar(e => {
   const partes = ruta.split('/');
   if (partes[0] === 'privado') { e.precios = valor; return; }
@@ -199,6 +199,15 @@ async function conectar() {
       for (const id of moviles) await ponerDato('aviso/corregido/' + id, Date.now());
       return moviles.length ? avisar(a) : 0;
     };
+    avisarCitacion = async a => {
+      const moviles = Object.keys((await db.get(db.ref(base_, 'subs/' + clave(a)))).val() || {});
+      for (const id of moviles) await ponerDato('aviso/citacion/' + id, Date.now());
+      return moviles.length ? avisar(a) : 0;
+    };
+    probarAviso = async () => {
+      await (await caches.open('avisos-rol')).put('./prueba', new Response(String(Date.now())));
+      return avisar(yo);
+    };
     cerrarSesion = async () => {
       try { if (suscripcion) await db.remove(db.ref(base_, suscripcion)); } catch (err) { console.error(err); }
       suscripcion = ''; estadoAvisos = '';
@@ -207,7 +216,7 @@ async function conectar() {
     cambiarClave = clave => au.updatePassword(auth.currentUser, clave);
     au.onAuthStateChanged(auth, async user => {
       dejar?.(); dejar = null; dejarMotivos?.(); dejarMotivos = null; motivos = {};
-      dejarExtra.forEach(f => f()); dejarExtra = []; Object.assign(extra, { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined });
+      dejarExtra.forEach(f => f()); dejarExtra = []; Object.assign(extra, { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{} });
       if (!user) { $('#modo').textContent = 'Sin sesión'; return pantallaAcceso((c, p) => au.signInWithEmailAndPassword(auth, c, p)); }
       const n = user.email.split('@')[0];
       yo = ['gestor', 'inspector', 'j1'].includes(n) ? n.toUpperCase() : 'A-' + n.slice(1);
@@ -228,9 +237,11 @@ async function conectar() {
         oir('revision', v => extra.revision = v || {});
         oir('anulados', v => extra.anulados = v || {});
         oir('cierres', v => extra.cierres = v || {});
+        oir('citaciones', v => extra.citaciones = v || {});
       } else {
         oir('anulados/' + n, v => extra.anulados = { [n]:v || {} });
         oir('cierres/' + n, v => extra.cierres = { [n]:v || {} });
+        oir('citaciones/' + n, v => extra.citaciones = { [n]:v || {} });
         oir('conceptos/' + n, v => extra.conceptos = { [n]:v || {} });
         oir('revision/' + n, v => extra.revision = { [n]:v || {} });
       }
@@ -402,10 +413,8 @@ const memoria = {};
 const misNotas = () => { try { return JSON.parse(leer('notas-' + yo) ?? memoria[yo] ?? '[]'); } catch { return []; } };
 const guardarNotas = n => { memoria[yo] = JSON.stringify(n); escribir('notas-' + yo, memoria[yo]); };
 function postits(notas, borrar) {
-  return [...notas].sort((a, b) => (a.fecha || '9').localeCompare(b.fecha || '9')).map(n => {
-    const pie = [n.de ? `${esc(n.de)} · ${gestor() ? (n.para ? 'para ' + esc(n.para) : 'para todos') : (n.para ? 'solo para ti' : 'para todos')}` : '', n.fecha ? esc(dia(n.fecha)) : ''].filter(Boolean).join(' · ');
-    return `<div class="r">${ico('list')}<div class="t"><b class="nota_">${esc(n.texto)}</b><small>${pie}</small></div>${borrar ? `<button data-a="${borrar}" data-id="${esc(n.id)}" aria-label="Borrar nota">✕</button>` : ''}</div>`;
-  }).join('');
+  if (!notas.length) return '';
+  return '<div class="corcho">' + [...notas].sort((a, b) => (a.fecha || '9').localeCompare(b.fecha || '9')).map(n => `<div class="postit">${n.de ? `<small>${esc(n.de)} · ${gestor() ? (n.para ? 'para ' + esc(n.para) : 'para todos') : (n.para ? 'solo para ti' : 'para todos')}</small>` : ''}${n.fecha ? `<b>${esc(dia(n.fecha))}</b>` : ''}<p>${esc(n.texto)}</p>${borrar ? `<button data-a="${borrar}" data-id="${esc(n.id)}" aria-label="Borrar nota">✕</button>` : ''}</div>`).join('') + '</div>';
 }
 const formNota = (tipo, pista) => `<form id="nota" class="entra" data-tipo="${tipo}"><textarea name="texto" rows="1" maxlength="200" required placeholder="${pista}" aria-label="${pista}"></textarea>${tipo === 'aviso' ? `<label class="campo"><span>Para quién</span><select name="para"><option value="">Todos</option>${AGENTES.map(a => `<option>${a}</option>`).join('')}</select></label>` : ''}<label class="campo"><span>Día (opcional)</span><input type="date" name="fecha"></label><button class="btn2 pri">${tipo === 'aviso' ? 'Publicar' : 'Guardar'}</button></form>`;
 
@@ -494,7 +503,7 @@ const vistas = {
       : toca ? ['ok', `Ahora elige ${toca}`, `Reparto en marcha · ${libres().length} ${libres().length === 1 ? 'turno libre' : 'turnos libres'}`] : ['gris', 'Reparto cerrado', 'No hay turnos por elegir'];
     const avisos = postits((estado.avisos || []).filter(n => jefe || !n.para || n.para === yo), jefe ? 'quitaraviso' : '');
     return `<div class="box"><div class="hero"><img src="escudo.png" width="62" height="59" alt=""><div><h2>Hola, ${jefe ? TRATO[yo] : yo}</h2><small>${esc(fecha)}</small></div></div><div class="cita">«${FRASES[new Date().getDate() - 1]}»</div></div>
-      ${jefe ? '' : semana()}
+      ${jefe ? '' : misCitaciones() + semana()}
       <div class="box ${toca === yo && !parada ? 'tuyo' : ''}"><div class="r"><div class="t grande_"><b><span class="luz ${cabeza[0]}"></span>${cabeza[1]}</b><small>${cabeza[2]}</small></div><button class="btn2 pri" data-a="ir" data-v="${jefe ? 'gestion' : 'turnos'}">${jefe ? 'Gestionar' : toca === yo && !parada ? 'Elegir' : 'Ver turnos'}</button></div></div>
       <div class="g2">${tarjetas}</div>${extra}
       <h6>TABLÓN DE AVISOS</h6>${caja((avisos || '<div class="r"><p class="mu">No hay avisos.</p></div>') + (jefe ? formNota('aviso', 'Escribe el aviso') : ''))}
@@ -568,26 +577,27 @@ const vistas = {
     const sec = (id, t, sub, html) => `<details class="card" data-sec="${id}" ${abiertas.has(id) ? 'open' : ''}><summary><b>${t}</b><span class="mu">${sub}</span></summary>${html}</details>`;
     const lineas = l => l.map(([t, x]) => `<div class="linea"><b>${t}</b><div class="mu">${x}</div></div>`).join('');
     const jefe = gestor();
-    const ficha = jefe ? ['', 'Gestiona la bolsa de extras'] : [yo, `${GRUPO1.includes(yo) ? 'Grupo 1' : 'Grupo 2'} · ${ordenar(estado.puntos, estado.detalle).indexOf(yo) + 1}º en la bolsa · ${estado.puntos[yo].toFixed(2).replace('.', ',')} puntos`];
+    const ficha = jefe ? [JEFES[yo], 'Gestiona la bolsa de extras'] : [yo, `${GRUPO1.includes(yo) ? 'Grupo 1' : 'Grupo 2'} · ${ordenar(estado.puntos, estado.detalle).indexOf(yo) + 1}º en la bolsa · ${estado.puntos[yo].toFixed(2).replace('.', ',')} puntos`];
     const avisos = estadoAvisos === 'ok' ? '<div class="card fila"><div><b>Avisos</b><div class="mu">Activados en este móvil</div></div><span class="ok">✓</span></div>'
       : `<div class="card"><b>Avisos</b><div>${bloqueAvisos() || '<span class="mu">Activando…</span>'}</div></div>`;
+    const enlace = (url, t, x) => `<a class="card fila ajuste" href="${url}" target="_blank" rel="noopener"><span><b>${t}</b><span class="mu">${x}</span></span><span class="mu">›</span></a>`;
     return `<h3>Ajustes</h3>
-    <div class="card ficha"><span class="rango">${jefe ? JEFES[yo] : 'Agente'}</span>${divisa(yo === 'INSPECTOR' || yo === 'J1')}${yo === 'J1' ? distintivo : ''}<div><b>${ficha[0]}</b><div class="mu">${ficha[1]}</div></div></div>
+    <div class="card ficha"><span class="rango">${jefe ? TRATO[yo] : 'Agente'}</span>${divisa(yo === 'INSPECTOR' || yo === 'J1')}${yo === 'J1' ? distintivo : ''}<div><b>${ficha[0]}</b><div class="mu">${ficha[1]}</div></div></div>
     ${EN_LINEA ? `<h3>Mi cuenta</h3>${fila('Cambiar contraseña', 'Mínimo 6 caracteres', 'clave')}` : ''}
-    <h3>Este móvil</h3>${EN_LINEA ? avisos : ''}${fila('Actualizar la app', `Versión ${VERSION}`, 'actualizar')}
-    <h3>Ayuda</h3>${sec('ayuda', 'Cómo funciona', 'Turnos, puntos y avisos', lineas([
+    <h3>Este móvil</h3>${EN_LINEA ? avisos : ''}${fila('Probar aviso', 'Manda una notificación a este móvil', 'probaraviso')}${fila('Tamaño de letra', 'Normal · Grande · Muy grande', 'letra', letra()[0] + ' ›')}${fila('Actualizar la app', `Versión ${VERSION}`, 'actualizar')}${fila('Instalar en el móvil', 'Cómo ponerla en la pantalla de inicio', 'instalar')}
+    <h3>Ayuda</h3>${enlace(yo === 'J1' ? 'manual-jefe.pdf' : jefe ? 'manual-inspector.pdf' : 'manual-agente.pdf', 'Manual de uso', jefe ? TRATO[yo] : 'Agente')}${sec('ayuda', 'Cómo funciona', 'Turnos, puntos y avisos', lineas([
       ['Quién elige', 'Primero quien tiene más puntos. A igualdad, el número de agente más bajo.'],
       ['Cuando te toca', 'Pulsa «Me lo quedo» y Aceptar, o «Renuncio esta vez» para que pase al siguiente. Tienes 24 horas para elegir. Si no contestas, el inspector puede saltar tu turno. Si la elección está parada, nadie puede elegir hasta que se reanude.'],
       ['Turno bloqueado', 'No se puede coger si estás ausente, si ya trabajas ese turno si ya doblas ese día o si no hay descanso (noche seguida de mañana). Mañana y noche del mismo día sí se puede, si no sales de noche esa mañana. El descanso solo lo puede saltar el inspector con autorización del jefe.'],
       ['Cuadrante', 'Los agentes solo lo consultan. Los turnos extra salen en rojo.'],
       ['Avisos', 'Actívalos en esta pantalla, en cada móvil. Al cerrar sesión dejan de llegar.']]))}
     ${sec('datos', 'Protección de datos', 'Qué se guarda y quién lo ve', '<p class="mu">Borrador pendiente de revisión por el Ayuntamiento.</p>' + lineas([
-      ['Qué se guarda', 'Número de agente (sin nombres ni teléfonos), cuadrante, puntos, turnos extra, avisos del tablón, enlaces a documentos, precios y conceptos para los informes, historial de movimientos y el identificador de cada móvil con avisos.'],
+      ['Qué se guarda', 'Número de agente (sin nombres ni teléfonos), cuadrante, citaciones (fecha, hora y juzgado), puntos, turnos extra, avisos del tablón, enlaces a documentos, precios y conceptos para los informes, historial de movimientos y el identificador de cada móvil con avisos.'],
       ['Salud', 'Al leer el cuadrante del Drive no se guardan los motivos de baja.'],
       ['Quién lo ve', 'Solo las cuentas de la app. Cada agente ve su precio y sus conceptos; los precios de mandos y los conceptos de los demás solo los ve el inspector.'],
       ['Dónde está', 'En Firebase (Google), en servidores de Europa. Los avisos pasan por Cloudflare y van sin contenido.'],
       ['Mi agenda', 'Tus notas personales se quedan solo en tu móvil.']]))}
-    ${jefe ? '<a class="card fila ajuste" href="manual.pdf" target="_blank" rel="noopener"><span><b>Manual de mantenimiento</b><span class="mu">PDF</span></span><span class="mu">›</span></a>' : ''}
+    ${jefe ? enlace('manual.pdf', 'Manual de mantenimiento', 'PDF') : ''}
     ${EN_LINEA ? '<div class="botones"><button class="salir" data-a="salir">Cerrar sesión</button></div>' : ''}`;
   },
   gestion() {
@@ -629,6 +639,7 @@ const vistas = {
         + plegable('conceptos', 'mas', 'Añadir importe', 'Sale en su PDF, Word y Excel', conceptos)
         + plegable('quitar', 'x', 'Corregir o eliminar importe', 'Corregir errores de meses sin cerrar', panelQuitar())
         + plegable('revision', 'star', 'Visto bueno y cierre', 'Quién ha revisado y qué está cerrado', panelRevision()))
+      + '<h6>CITACIONES</h6>' + caja(plegable('citaciones', 'msg', 'Citaciones', 'Avisar a un agente y ver si la ha recibido', panelCitaciones()))
       + '<h6>HERRAMIENTAS</h6>' + caja(plegable('avisos', 'msg', 'Avisos por WhatsApp', 'Mensaje ya escrito', `<p class="mu">${esc(texto)}</p><div class="botones"><a class="boton pri" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(texto)}">Avisar del turno</a><a class="boton" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(resumen)}">Enviar turnos libres</a></div>`)
         + (puedeCuadrante() ? plegable('excel', 'up', 'Importar cuadrante', 'Desde el Excel 7x7', `<p class="mu">Elige el archivo .xlsx. Sustituye las casillas de los días que traiga; los turnos asignados en la app se mantienen. No se guardan los motivos de baja.</p><input type="file" id="excel" accept=".xlsx">`) : '')
         + plegable('copia', 'dl', 'Copia de seguridad', 'Guardar los datos en un archivo', `<p class="mu">Incluye turnos, puntos, cuadrante, avisos, motivos, precios y conceptos. Tiene datos de los compañeros: guárdalo en el Drive oficial.</p><button class="pri" data-a="copia">Descargar copia</button>`)
@@ -1097,6 +1108,34 @@ function pintar() {
   revisionMensual();
 }
 
+// ---------- Citaciones: recordatorio con acuse de recibo. Solo fecha, hora y juzgado, nada del asunto ----------
+const citacionesDe = a => Object.entries(dato('citaciones')?.[clave(a)] || {}).map(([id, c]) => ({ ...c, id, a }));
+const cuando = c => `${mayus(dia(c.fecha))} · ${c.hora} h`;
+function misCitaciones() {
+  const hoy = iso(new Date()), l = citacionesDe(yo).filter(c => c.fecha >= hoy).sort((x, y) => (x.fecha + x.hora).localeCompare(y.fecha + y.hora));
+  if (!l.length) return '';
+  return `<h6>CITACIONES</h6>` + caja(l.map(c => `<div class="r"><div class="t"><b>${esc(c.juzgado)}</b><small>${esc(cuando(c))} · de ${esc(c.de)}</small></div>${c.recibido ? '<span class="ok">✓ Recibido</span>' : `<button class="btn2 pri" data-a="recibido" data-id="${esc(c.id)}">Recibido</button>`}</div>`).join(''));
+}
+function panelCitaciones() {
+  const hoy = iso(new Date());
+  const l = AGENTES.flatMap(citacionesDe).filter(c => c.fecha >= hoy || !c.recibido).sort((x, y) => (x.fecha + x.hora).localeCompare(y.fecha + y.hora));
+  return `<form id="citacion"><label class="campo ancho"><span>Agente</span><select name="agente" required><option value="">Elige agente</option>${AGENTES.map(a => `<option>${a}</option>`).join('')}</select></label>
+    <label class="campo"><span>Fecha</span><input type="date" name="fecha" min="${hoy}" required></label><label class="campo"><span>Hora</span><input type="time" name="hora" required></label>
+    <label class="campo ancho"><span>Juzgado o lugar</span><input name="juzgado" maxlength="60" required placeholder="Juzgado de Instrucción n.º…"></label><button class="pri ancho">Enviar citación</button></form>
+    <p class="mu">Es un recordatorio: no sustituye a la entrega oficial. No escribas nombres ni datos del asunto.</p>`
+    + l.map(c => `<div class="fila linea"><div><b>${c.a}</b> · ${esc(c.juzgado)}<div class="mu">${esc(cuando(c))}</div><div class="${c.recibido ? 'ok' : 'mu'}">${c.recibido ? '✓ Recibido' : 'Pendiente de recibir'}</div></div><button data-a="quitarcitacion" data-id="${esc(c.id)}" data-quien="${c.a}" data-texto="${esc(`${c.a} · ${c.juzgado} · ${c.fecha.split('-').reverse().join('/')}`)}" aria-label="Quitar">✕</button></div>`).join('');
+}
+
+// ---------- Ajustes de este móvil: tamaño de letra e instalación ----------
+const LETRAS = [['Normal', 1], ['Grande', 1.12], ['Muy grande', 1.25]];
+const letra = () => LETRAS[+leer('letra') || 0] || LETRAS[0];
+const ponLetra = () => ['#vista', '#hoja'].forEach(q => $(q).style.zoom = letra()[1]);
+function instalar() {
+  ventana(`<p><b>Instalar en el móvil</b></p><p><b>iPhone</b></p><p class="mu">Abre la app en Safari, pulsa Compartir (el cuadrado con la flecha) y «Añadir a pantalla de inicio».</p>
+    <p><b>Android</b></p><p class="mu">Ábrela en Chrome, pulsa los tres puntos y «Instalar aplicación» o «Añadir a pantalla de inicio».</p>
+    <p class="mu">Después ábrela desde el icono y activa los avisos en Ajustes.</p><div class="botones"><button type="button" class="pri" data-h="cerrar">Entendido</button></div>`);
+}
+
 // ---------- Visto bueno del mes ----------
 // Desde el día 5 a las 9:00 (el inspector tiene antes unos días para cambios) cada agente revisa el mes anterior.
 // La respuesta solo la ven él y el inspector. «Más tarde» la vuelve a sacar al abrir otra vez la app.
@@ -1255,7 +1294,7 @@ function filaCierre(mes, x) {
   const estado_ = x.cerrado ? ['cerrada', mal ? '🔒 Cerrado · con error' : '🔒 Cerrado']
     : mando ? ['falta', 'Por cerrar'] : mal ? ['mal', '✕ Error'] : bien ? ['si', '✓ Datos bien']
     : cambiado ? ['falta', 'Cambiado · sin avisar'] : ['falta', r?.corregido ? 'Avisado' : 'Pendiente'];
-  const detalle = [mal ? `«${esc(r.texto)}»` : '', x.cerrado ? `Cerrado el ${corto(c.t)}` : c ? '<b class="falta">Ingresos nuevos: cierre anulado</b>' : mando ? 'Mando · sin app' : '', esc(notaBreve(lista)), euros(g.total)].filter(Boolean).join(' · ');
+  const detalle = [mal ? `«${esc(r.texto)}»` : '', x.cerrado ? `Cerrado el ${corto(c.t)}` : c ? '<b class="falta">Ingresos nuevos: cierre anulado</b>' : mando ? 'Mando' : '', esc(notaBreve(lista)), euros(g.total)].filter(Boolean).join(' · ');
   const boton = (accion, texto, clase = '') => `<button type="button" class="${clase}" data-a="${accion}" data-quien="${a}" data-mes="${mes}">${texto}</button>`;
   const botones = x.cerrado ? boton('reabrir', 'Reabrir')
     : (!mando && r && (mal || cambiado) ? boton('corregido', 'Corregido: avisar') : '') + (sePuedeCerrar(mes) ? boton('cerrarmes', '🔒 Cerrar mes', 'pri') : '');
@@ -1442,6 +1481,16 @@ $('#vista').onclick = async e => {
     if (bloqueadoMes(quien, fecha)) return;
     return confirmar('¿Quitar este concepto?', texto, () => { tocado(quien, fecha.slice(0, 7)); ponerDato(`conceptos/${clave(quien)}/${id}`, null); });
   }
+  if (a === 'recibido' && !gestor()) return ponerDato(`citaciones/${clave(yo)}/${id}/recibido`, Date.now());
+  if (a === 'quitarcitacion' && gestor()) return confirmar('¿Quitar esta citación?', t.dataset.texto, () => ponerDato(`citaciones/${clave(t.dataset.quien)}/${id}`, null), 'Quitar', 'rojo');
+  if (a === 'letra') { escribir('letra', String(((+leer('letra') || 0) + 1) % LETRAS.length)); ponLetra(); return pintar(); }
+  if (a === 'instalar') return instalar();
+  if (a === 'probaraviso') {
+    if (!EN_LINEA) return alert('En la demo no se envían avisos.');
+    if (estadoAvisos !== 'ok') return alert('Este móvil no tiene los avisos activados. Actívalos en Ajustes o permite las notificaciones en el teléfono.');
+    const n = await probarAviso();
+    return alert(n > 0 ? 'Aviso enviado. Debe llegar en unos segundos.' : 'No se ha podido enviar el aviso.');
+  }
   if (a === 'modificar' && gestor()) return modificarImporte(t.dataset.quien, t.dataset.k.slice(2));
   if ((a === 'anular' || a === 'recuperar') && gestor()) {
     const { quien, k, texto } = t.dataset, quita = a === 'anular';
@@ -1624,6 +1673,17 @@ $('#vista').onsubmit = e => {
     confirmar(f.concepto === 'prol' ? '¿Añadir esta prolongación?' : '¿Añadir este concepto?', detalle,
       () => { tocado(quien, mes); ponerDato(`conceptos/${clave(quien)}/c${Date.now()}`, dato_); fc.importe = null; fc.texto = ''; });
   }
+  if (form.id === 'citacion' && gestor()) {
+    const { agente, fecha, hora } = f, juzgado = f.juzgado.trim();
+    if (!agente || !fecha || !hora || !juzgado) return;
+    confirmar(`¿Enviar la citación a ${agente}?`, `${juzgado} · ${fecha.split('-').reverse().join('/')} a las ${hora}`, async () => {
+      form.reset();
+      await ponerDato(`citaciones/${clave(agente)}/z${Date.now()}`, { fecha, hora, juzgado, de:JEFES[yo], t:Date.now() });
+      if (!avisarCitacion) return;
+      try { if (!(await avisarCitacion(agente) > 0)) alert(`${agente} no tiene avisos activados en el móvil: la verá al abrir la app.`); }
+      catch (err) { console.error(err); alert('No se ha podido enviar la notificación. La verá al abrir la app.'); }
+    });
+  }
   if (form.id === 'doc') {
     const nombre = f.nombre.trim(), url = f.url.trim();
     if (!nombre || !esDrive(url)) return alert('Pega un enlace de Google Drive (empieza por https://drive.google.com).');
@@ -1637,5 +1697,6 @@ $('#vista').onsubmit = e => {
   }
 };
 
+ponLetra();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 conectar().catch(err => { console.error(err); $('#modo').textContent = 'Error de conexión'; });
