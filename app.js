@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '6.8';
+const VERSION = '6.9';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -1055,7 +1055,7 @@ function pintar() {
 }
 
 // ---------- Visto bueno del mes ----------
-// Desde el día 1 (a las 06:10, cuando ya ha terminado la última noche) cada agente revisa el mes anterior.
+// Desde el día 5 a las 9:00 (el inspector tiene antes unos días para cambios) cada agente revisa el mes anterior.
 // La respuesta solo la ven él y el inspector. «Más tarde» la vuelve a sacar al abrir otra vez la app.
 const PRIMER_MES = '2026-12';
 let revisionPospuesta = false, oculta = 0, mesRevision = '';
@@ -1144,7 +1144,7 @@ function revisionMensual() {
   if (!mes) {
     const ahora = new Date();
     mes = mesAnterior();
-    if (mes < PRIMER_MES || (ahora.getDate() === 1 && ahora.getHours() * 60 + ahora.getMinutes() < 370)) return;
+    if (mes < PRIMER_MES || ahora.getDate() < 5 || (ahora.getDate() === 5 && ahora.getHours() < 9)) return;
     const g = datosDe(yo, mes);
     // Si el inspector lo cerró ya terminado el mes, no se pregunta
     if (respuestaDe(yo, mes)?.ok !== undefined || !hayIngresos(g) || (cerrado(yo, mes, g) && mesDe(cierreDe(yo, mes).t) > mes)) return;
