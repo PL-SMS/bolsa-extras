@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '6.9';
+const VERSION = '6.10';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -776,8 +776,8 @@ const duracion = m => [m >= 60 ? `${Math.floor(m / 60)} h` : '', m % 60 ? `${m %
 
 // ---------- Prolongación del colegio, automática ----------
 // Calendario del CEIP Gloria Fuertes. Al empezar otro curso hay que cambiarlo aquí y en el script (cuadrante-bolsa.gs)
-const COLE_DESDE = '2027-01-01', COLE_HASTA = '2027-06-18';
-const NO_LECTIVOS = [['2027-01-01', '2027-01-06'], ['2027-02-19'], ['2027-03-19'], ['2027-03-25', '2027-04-05'], ['2027-05-03']];
+const COLE_DESDE = '2026-12-01', COLE_HASTA = '2027-06-18';
+const NO_LECTIVOS = [['2026-12-07', '2026-12-08'], ['2026-12-22', '2027-01-06'], ['2027-02-19'], ['2027-03-19'], ['2027-03-25', '2027-04-05'], ['2027-05-03']];
 const lectivo = f => f >= COLE_DESDE && f <= COLE_HASTA && new Date(f + 'T12:00').getDay() % 6 !== 0
   && !listaFestivos().includes(f) && !NO_LECTIVOS.some(([de, a = de]) => f >= de && f <= a);
 const manana = k => !!k && (k.c === 'M' || k.c2 === 'M');
