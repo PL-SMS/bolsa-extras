@@ -1,4 +1,4 @@
-const CACHE = 'bolsa-v6.12';
+const CACHE = 'bolsa-v6.13';
 const FICHEROS = ['./','index.html','styles.css','app.js','importar.js','informes.js','config.js','manifest.webmanifest','icon-192.png','icon-512.png','escudo.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHEROS.map(f => new Request(f, { cache:'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('bolsa-') && x !== CACHE).map(x => caches.delete(x)))).then(() => clients.claim())));
@@ -28,12 +28,22 @@ async function queAviso() {
       await anota('./errorVisto', av.error);
       return ['Error de datos', 'Un agente ha marcado un error en su resumen. Míralo en Gestión.', 'revision'];
     }
+    const leido = av.leido?.[rol];
+    if (leido && leido > Number(await apunte('./leidoVisto')) && Date.now() - leido < 432e5) {
+      await anota('./leidoVisto', leido);
+      return ['Post-it leído', 'Míralo en el tablón de avisos, en Inicio.', 'leido'];
+    }
     return parada ? ['Elección parada', 'El sistema está parado y hay turnos libres. Pulsa Inicio en Gestión.', 'parada'] : ['Turno elegido', 'Hay turnos por apuntar en el cuadrante del Drive. Míralo en Gestión.', 'apuntar'];
   }
   const citado = av.citacion?.[await movil()];
   if (citado && citado > Number(await apunte('./citacionVista')) && Date.now() - citado < 432e5) {
     await anota('./citacionVista', citado);
     return ['Nueva citación', 'Abre la Bolsa de extras para verla y pulsar Recibido.', 'citacion'];
+  }
+  const nota = av.nota?.[await movil()];
+  if (nota && nota > Number(await apunte('./notaVista')) && Date.now() - nota < 432e5) {
+    await anota('./notaVista', nota);
+    return ['Nuevo aviso en el tablón', 'Abre la Bolsa de extras, léelo y pulsa Leído.', 'nota'];
   }
   // El inspector ha corregido los datos de este móvil: la marca va por móvil, sin nombres
   const corregido = av.corregido?.[await movil()];

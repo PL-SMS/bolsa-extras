@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '6.12';
+const VERSION = '6.13';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -118,10 +118,10 @@ function motivo(e, a, o, autorizado) {
 const completar = v => ({ ...inicial(), ...v, ...(v?.reparto || {}), ofertas:v?.reparto?.ofertas || {}, cambios:v?.cambios || {} });
 const REPARTO = ['ofertas','turno','pasadas','volver','log','desde'];
 // Fuera de «bolsa»: cada rama tiene sus propios permisos de lectura
-const extra = { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, aviso:null };
+const extra = { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{}, aviso:null };
 const dato = k => EN_LINEA ? extra[k] : estado?.[k];
 const clave = a => a.replace('-', '').toLowerCase();
-let avisarCorregido = null, avisarCitacion = null, probarAviso = null;
+let avisarCorregido = null, avisarCitacion = null, avisarNota = null, probarAviso = null;
 let ponerDato = (ruta, valor) => guardar(e => {
   const partes = ruta.split('/');
   if (partes[0] === 'privado') { e.precios = valor; return; }
@@ -204,6 +204,16 @@ async function conectar() {
       for (const id of moviles) await ponerDato('aviso/citacion/' + id, Date.now());
       return moviles.length ? avisar(a) : 0;
     };
+    avisarNota = async lista => {
+      for (const a of lista) {
+        try {
+          const moviles = Object.keys((await db.get(db.ref(base_, 'subs/' + clave(a)))).val() || {});
+          if (!moviles.length) continue;
+          for (const id of moviles) await ponerDato('aviso/nota/' + id, Date.now());
+          await avisar(a);
+        } catch (err) { console.error(err); }
+      }
+    };
     probarAviso = async () => {
       await (await caches.open('avisos-rol')).put('./prueba', new Response(String(Date.now())));
       return avisar(yo);
@@ -216,7 +226,7 @@ async function conectar() {
     cambiarClave = clave => au.updatePassword(auth.currentUser, clave);
     au.onAuthStateChanged(auth, async user => {
       dejar?.(); dejar = null; dejarMotivos?.(); dejarMotivos = null; motivos = {};
-      dejarExtra.forEach(f => f()); dejarExtra = []; Object.assign(extra, { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{} });
+      dejarExtra.forEach(f => f()); dejarExtra = []; Object.assign(extra, { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{} });
       if (!user) { $('#modo').textContent = 'Sin sesión'; return pantallaAcceso((c, p) => au.signInWithEmailAndPassword(auth, c, p)); }
       const n = user.email.split('@')[0];
       yo = ['gestor', 'inspector', 'j1'].includes(n) ? n.toUpperCase() : 'A-' + n.slice(1);
@@ -230,6 +240,7 @@ async function conectar() {
       if (gestor()) dejarMotivos = db.onValue(db.ref(base_, 'privado/motivos'), s => { motivos = s.val() || {}; if (estado) pintar(); }, () => {});
       const oir = (ruta, poner) => dejarExtra.push(db.onValue(db.ref(base_, ruta), s => { poner(s.val()); if (estado) pintar(); }, () => {}));
       oir('tarifas', v => extra.tarifas = v);
+      oir('leidos', v => extra.leidos = v || {});
       if (gestor()) {
         oir('privado/precios', v => extra.precios = v);
         oir('conceptos', v => extra.conceptos = v || {});
@@ -412,9 +423,60 @@ async function notificar(titulo, texto) {
 const memoria = {};
 const misNotas = () => { try { return JSON.parse(leer('notas-' + yo) ?? memoria[yo] ?? '[]'); } catch { return []; } };
 const guardarNotas = n => { memoria[yo] = JSON.stringify(n); escribir('notas-' + yo, memoria[yo]); };
-function postits(notas, borrar) {
+function postits(notas, borrar, tablon) {
   if (!notas.length) return '';
-  return '<div class="corcho">' + [...notas].sort((a, b) => (a.fecha || '9').localeCompare(b.fecha || '9')).map(n => `<div class="postit">${n.de ? `<small>${esc(n.de)} · ${gestor() ? (n.para ? 'para ' + esc(n.para) : 'para todos') : (n.para ? 'solo para ti' : 'para todos')}</small>` : ''}${n.fecha ? `<b>${esc(dia(n.fecha))}</b>` : ''}<p>${esc(n.texto)}</p>${borrar ? `<button data-a="${borrar}" data-id="${esc(n.id)}" aria-label="Borrar nota">✕</button>` : ''}</div>`).join('') + '</div>';
+  return '<div class="corcho">' + [...notas].sort((a, b) => (a.fecha || '9').localeCompare(b.fecha || '9')).map(n => `<div class="postit">${n.de ? `<small>${esc(n.de)} · ${gestor() ? (n.para ? 'para ' + esc(n.para) : 'para todos') : (n.para ? 'solo para ti' : 'para todos')}</small>` : ''}${n.fecha ? `<b>${esc(dia(n.fecha))}</b>` : ''}<p>${esc(n.texto)}</p>${tablon ? pieNota(n) : ''}${borrar ? `<button data-a="${borrar}" data-id="${esc(n.id)}" aria-label="Borrar nota">✕</button>` : ''}</div>`).join('') + '</div>';
+}
+// Acuse de lectura del tablón: el agente marca «Leído» y la nota sigue hasta que un mando la quita
+const leidosDe = id => dato('leidos')?.[id] || {};
+const momento = t => new Date(t).toLocaleString('es-ES', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }).replace(',', '');
+function estadoNota(n) {
+  const l = leidosDe(n.id);
+  if (n.para) return l[clave(n.para)] ? `✓ Leído por ${esc(n.para)} · ${momento(l[clave(n.para)])}` : `Sin leer por ${esc(n.para)}`;
+  const faltan = AGENTES.filter(a => !l[clave(a)]);
+  return faltan.length ? `Leído ${AGENTES.length - faltan.length} de ${AGENTES.length} · faltan ${faltan.length <= 4 ? faltan.map(a => a.replace('-', '\u2011')).join(', ') : faltan.length}` : '✓ Leído por todos';
+}
+function pieNota(n) {
+  const id = esc(n.id);
+  if (gestor()) return `<div class="es">${estadoNota(n)}</div><div class="bt"><button type="button" data-a="quitaraviso" data-id="${id}">✓ Quitar</button><button type="button" data-a="editaraviso" data-id="${id}">✎ Modificar</button></div>`;
+  return leidosDe(n.id)[clave(yo)] ? '<div class="es">✓ Leído</div>' : `<div class="bt"><button type="button" data-a="leido" data-id="${id}">✓ Leído</button></div>`;
+}
+function marcarLeido(id) {
+  const n = (estado.avisos || []).find(x => x.id === id);
+  if (!n) return;
+  const completo = n.para || AGENTES.every(a => a === yo || leidosDe(id)[clave(a)]);
+  ponerDato(`leidos/${id}/${clave(yo)}`, Date.now());
+  // Aviso a quien la puso; si es para todos, solo cuando la ha leído el último
+  if (EN_LINEA && completo) {
+    const jefe = n.de === 'J-1' ? 'j1' : 'inspector';
+    ponerDato(`aviso/leido/${jefe}`, Date.now());
+    avisar(jefe);
+  }
+}
+function editarAviso(id) {
+  const n = (estado.avisos || []).find(x => x.id === id);
+  if (!n) return;
+  const campo = (t, x) => `<label class="campo"><span>${t}</span>${x}</label>`;
+  ventana(`<p><b>Modificar el post-it</b></p>`
+    + campo('Texto', `<textarea id="ntexto" rows="3" maxlength="200">${esc(n.texto)}</textarea>`)
+    + campo('Para quién', `<select id="npara"><option value="">Todos</option>${AGENTES.map(a => `<option ${a === n.para ? 'selected' : ''}>${a}</option>`).join('')}</select>`)
+    + campo('Día (opcional)', `<input type="date" id="nfecha" value="${n.fecha || ''}">`)
+    + '<p class="mu">Al guardar vuelve a salir como sin leer.</p><div class="botones"><button type="button" data-h="cerrar">Cancelar</button><button type="button" class="pri" id="nguardar">Guardar</button></div>');
+  $('#nguardar').onclick = () => {
+    const texto = $('#ntexto').value.trim(), para = $('#npara').value, fecha = $('#nfecha').value;
+    if (!texto) return alert('Escribe el texto.');
+    $('#hoja').close();
+    if (texto === n.texto && para === (n.para || '') && fecha === (n.fecha || '')) return;
+    publicarNota({ id:'p' + Date.now(), texto, fecha, para, de:JEFES[yo] }, id);
+  };
+}
+async function publicarNota(nota, sustituye) {
+  const r = await guardar(est => {
+    est.avisos = [...(est.avisos || []).filter(n => n.id !== sustituye), nota];
+    anota(est, `Aviso de ${nota.de} para ${nota.para || 'todos'}${sustituye ? ' (modificado)' : ''}`);
+  });
+  if (sustituye) ponerDato(`leidos/${sustituye}`, null);
+  if (avisarNota && r?.committed !== false) avisarNota(nota.para ? [nota.para] : AGENTES);
 }
 const formNota = (tipo, pista) => `<form id="nota" class="entra" data-tipo="${tipo}"><textarea name="texto" rows="1" maxlength="200" required placeholder="${pista}" aria-label="${pista}"></textarea>${tipo === 'aviso' ? `<label class="campo"><span>Para quién</span><select name="para"><option value="">Todos</option>${AGENTES.map(a => `<option>${a}</option>`).join('')}</select></label>` : ''}<label class="campo"><span>Día (opcional)</span><input type="date" name="fecha"></label><button class="btn2 pri">${tipo === 'aviso' ? 'Publicar' : 'Guardar'}</button></form>`;
 
@@ -501,7 +563,7 @@ const vistas = {
     const cabeza = parada ? ['rojo', 'Elección parada', 'De momento no se puede elegir']
       : toca === yo ? ['ok', 'Te toca elegir', `${libres().length} libres${plazo() ? ` · plazo ${plazo()}` : ''}`]
       : toca ? ['ok', `Ahora elige ${toca}`, `Reparto en marcha · ${libres().length} ${libres().length === 1 ? 'turno libre' : 'turnos libres'}`] : ['gris', 'Reparto cerrado', 'No hay turnos por elegir'];
-    const avisos = postits((estado.avisos || []).filter(n => jefe || !n.para || n.para === yo), jefe ? 'quitaraviso' : '');
+    const avisos = postits((estado.avisos || []).filter(n => jefe || !n.para || n.para === yo), '', true);
     return `<div class="box"><div class="hero"><img src="escudo.png" width="62" height="59" alt=""><div><h2>Hola, ${jefe ? TRATO[yo] : yo}</h2><small>${esc(fecha)}</small></div></div><div class="cita">«${FRASES[new Date().getDate() - 1]}»</div></div>
       ${jefe ? '' : misCitaciones() + semana()}
       <div class="box ${toca === yo && !parada ? 'tuyo' : ''}"><div class="r"><div class="t grande_"><b><span class="luz ${cabeza[0]}"></span>${cabeza[1]}</b><small>${cabeza[2]}</small></div><button class="btn2 pri" data-a="ir" data-v="${jefe ? 'gestion' : 'turnos'}">${jefe ? 'Gestionar' : toca === yo && !parada ? 'Elegir' : 'Ver turnos'}</button></div></div>
@@ -1539,7 +1601,9 @@ $('#vista').onclick = async e => {
   if (a === 'cambiar' && marcadas.size) editar([...marcadas].map(k => k.split('|')));
   if (a === 'ir') { vista = t.dataset.v; multi = false; marcadas.clear(); pintar(); scrollTo(0, 0); }
   if (a === 'quitarnota') { guardarNotas(misNotas().filter(n => n.id !== id)); pintar(); }
-  if (a === 'quitaraviso') guardar(est => { est.avisos = (est.avisos || []).filter(n => n.id !== id); });
+  if (a === 'leido' && !gestor()) return marcarLeido(id);
+  if (a === 'editaraviso' && gestor()) return editarAviso(id);
+  if (a === 'quitaraviso' && gestor()) return confirmar('¿Quitar este post-it?', 'Desaparece para los mandos y para los agentes.', async () => { await guardar(est => { est.avisos = (est.avisos || []).filter(n => n.id !== id); }); ponerDato(`leidos/${id}`, null); }, 'Quitar', 'rojo');
   if (a === 'mes') { mes = new Date(mes.getFullYear(), mes.getMonth() + Number(t.dataset.n), 1); pintar(); }
   if (a === 'elegir') confirmarEleccion(id);
   if (a === 'pasar') pasar(yo);
@@ -1693,7 +1757,7 @@ $('#vista').onsubmit = e => {
     const nota = { id:'p' + Date.now(), texto:f.texto.trim(), fecha:f.fecha || '' };
     if (!nota.texto) return;
     if (form.dataset.tipo === 'mia') { guardarNotas([...misNotas(), nota]); pintar(); }
-    else { const aviso = { ...nota, de:JEFES[yo], para:f.para || '' }; guardar(est => { est.avisos = [...(est.avisos || []), aviso]; anota(est, `Aviso de ${aviso.de} para ${aviso.para || 'todos'}`); }); }
+    else { form.reset(); publicarNota({ ...nota, de:JEFES[yo], para:f.para || '' }); }
   }
 };
 
