@@ -1,4 +1,4 @@
-const CACHE = 'bolsa-v6.23';
+const CACHE = 'bolsa-v6.25';
 const FICHEROS = ['./','index.html','styles.css','app.js','importar.js','informes.js','config.js','manifest.webmanifest','icon-192.png','icon-512.png','escudo.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHEROS.map(f => new Request(f, { cache:'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('bolsa-') && x !== CACHE).map(x => caches.delete(x)))).then(() => clients.claim())));
@@ -27,6 +27,16 @@ async function queAviso() {
     if (av.error && av.error > Number(await apunte('./errorVisto')) && Date.now() - av.error < 432e5) {
       await anota('./errorVisto', av.error);
       return ['Error de datos', 'Un agente ha marcado un error en su resumen. Míralo en Gestión.', 'revision'];
+    }
+    // Los mandos también dan el visto bueno: resumen del día 5 y resumen corregido
+    const suyo = av.corregido?.[await movil()];
+    if (suyo && suyo > Number(await apunte('./corregidoVisto')) && Date.now() - suyo < 432e5) {
+      await anota('./corregidoVisto', suyo);
+      return ['Resumen corregido', 'Abre la Bolsa de extras para revisarlo y dar el visto bueno.', 'resumen'];
+    }
+    if (av.resumen && new Date().getDate() === 5 && await apunte('./resumenVisto') !== av.resumen) {
+      await anota('./resumenVisto', av.resumen);
+      return ['Resumen del mes disponible', 'Abre la Bolsa de extras para revisarlo y dar el visto bueno.', 'resumen'];
     }
     const leido = av.leido?.[rol];
     if (leido && leido > Number(await apunte('./leidoVisto')) && Date.now() - leido < 432e5) {

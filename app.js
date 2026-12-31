@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '6.23';
+const VERSION = '6.25';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -41,7 +41,12 @@ let multi = false;
 const marcadas = new Set(); // "agente|fecha"
 // La cuenta 'inspector' es la de J-2; J-1 (Inspector Jefe) tiene la suya
 const JEFES = { GESTOR:'Gestor', J1:'J-1', INSPECTOR:'J-2' };
-const TRATO = { GESTOR:'Gestor', J1:'Inspector Jefe', INSPECTOR:'Inspector' };
+const TRATO = { GESTOR:'Gestor', J1:'Inspector Jefe', INSPECTOR:'Inspector', 'O-2':'Oficial', 'O-3':'Oficial' };
+// Oficiales: ven la app como un agente, pero no entran en el reparto (no tienen puntos). Sus extras salen del cuadrante
+const OFICIALES = ['O-2','O-3'];
+const LECTORES = [...OFICIALES, ...AGENTES]; // quienes reciben y firman como leído el tablón
+const oficial = () => OFICIALES.includes(yo);
+const miCodigo = () => gestor() ? JEFES[yo] : yo; // J-1, J-2, O-2 o A-24
 if (EN_LINEA) delete JEFES.GESTOR; // online solo gestionan J-1 y J-2
 const gestor = () => yo in JEFES;
 const puedeCuadrante = () => gestor() && yo !== 'J1'; // J-1 gestiona todo, pero el cuadrante solo lo consulta
@@ -89,6 +94,9 @@ const pasado = o => EN_LINEA && o.fecha < iso(new Date());
 // Los turnos ya pasados no salen en las listas; se conservan guardados y en el cuadrante
 const vigentes = () => lista().filter(([, o]) => !pasado(o));
 const libres = () => vigentes().filter(([, o]) => !o.agente);
+// Los turnos de mandos van al cuadrante y al aviso del Drive, pero no salen en Turnos ni en el WhatsApp
+const deMando = o => MANDOS.includes(o.agente);
+const enTurnos = () => vigentes().filter(([, o]) => !deMando(o));
 // Con 0 puntos no se entra en el turno: la rotación lo salta sola (si todos están a 0, no se salta a nadie)
 const sinPuntos = (e, a) => !(e.puntos[a] > 0) && AGENTES.some(b => e.puntos[b] > 0);
 const activos = e => AGENTES.filter(a => !sinPuntos(e, a)).length;
@@ -129,6 +137,8 @@ const REPARTO = ['ofertas','turno','pasadas','volver','log','desde'];
 const extra = { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{}, aviso:null };
 const dato = k => EN_LINEA ? extra[k] : estado?.[k];
 const clave = a => a.replace('-', '').toLowerCase();
+// Nombre de la cuenta: la de J-2 es «inspector»
+const cuenta = a => a === 'J-2' ? 'inspector' : clave(a);
 let avisarCorregido = null, avisarCitacion = null, avisarNota = null, avisarTurno = null, probarAviso = null;
 let ponerDato = (ruta, valor) => guardar(e => {
   const partes = ruta.split('/');
@@ -145,7 +155,7 @@ function pantallaAcceso(entrar) {
   navigator.clearAppBadge?.().catch(() => {});
   document.body.classList.add('sin-sesion');
   $('#hoja').open && $('#hoja').close();
-  const quienes = [...AGENTES.map(a => [a.replace('-', '').toLowerCase(), a]), ...Object.entries(JEFES).map(([k, t]) => [k.toLowerCase(), t])];
+  const quienes = [...[...AGENTES, ...OFICIALES].map(a => [a.replace('-', '').toLowerCase(), a]), ...Object.entries(JEFES).map(([k, t]) => [k.toLowerCase(), t])];
   $('#vista').innerHTML = `<form id="acceso" class="card"><img src="escudo.png" width="96" height="92" alt=""><h2>Acceso</h2>
     <label class="campo"><span>Quién eres</span><select name="u">${quienes.map(([v, t]) => `<option value="${v}" ${leer('usuario') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     <label class="campo"><span>Contraseña</span><input type="password" name="p" required autocomplete="current-password"></label>
@@ -200,7 +210,7 @@ async function conectar() {
       try {
         const r = await fetch(avisosURL + '/avisar', { method:'POST',
           headers:{ 'Content-Type':'application/json', Authorization:'Bearer ' + await auth.currentUser.getIdToken() },
-          body:JSON.stringify({ para:quien.replace('-', '').toLowerCase() }) });
+          body:JSON.stringify({ para:cuenta(quien) }) });
         return r.ok ? (await r.json()).enviados : -1;
       } catch (err) { console.error(err); return -1; }
     };
@@ -210,7 +220,7 @@ async function conectar() {
       return avisar(quien);
     };
     avisarCorregido = async a => {
-      const moviles = Object.keys((await db.get(db.ref(base_, 'subs/' + clave(a)))).val() || {});
+      const moviles = Object.keys((await db.get(db.ref(base_, 'subs/' + cuenta(a)))).val() || {});
       for (const id of moviles) await ponerDato('aviso/corregido/' + id, Date.now());
       return moviles.length ? avisar(a) : 0;
     };
@@ -244,7 +254,7 @@ async function conectar() {
       dejarExtra.forEach(f => f()); dejarExtra = []; Object.assign(extra, { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{} });
       if (!user) { $('#modo').textContent = 'Sin sesión'; return pantallaAcceso((c, p) => au.signInWithEmailAndPassword(auth, c, p)); }
       const n = user.email.split('@')[0];
-      yo = ['gestor', 'inspector', 'j1'].includes(n) ? n.toUpperCase() : 'A-' + n.slice(1);
+      yo = ['gestor', 'inspector', 'j1'].includes(n) ? n.toUpperCase() : (n[0] === 'o' ? 'O-' : 'A-') + n.slice(1);
       ultimoAvisado = ''; vista = 'inicio'; multi = false; marcadas.clear();
       document.body.classList.remove('sin-sesion');
       try {
@@ -270,6 +280,8 @@ async function conectar() {
         oir('citaciones/' + n, v => extra.citaciones = { [n]:v || {} });
         oir('conceptos/' + n, v => extra.conceptos = { [n]:v || {} });
         oir('revision/' + n, v => extra.revision = { [n]:v || {} });
+        // El oficial solo puede leer el precio de su categoría
+        if (n[0] === 'o') oir('privado/precios/O', v => extra.precios = { O:v });
       }
       $('#modo').textContent = 'Online · sincronizado';
       if ('Notification' in window && Notification.permission === 'granted') activarAvisos();
@@ -370,14 +382,34 @@ function liberar(id) {
     anota(e, `Turno liberado: vuelve a elegir ${quien}`);
   }));
 }
-const adjudicar = (id, quien, autorizado) => guardar(e => {
+// Da un turno publicado (id) o uno de libre elección (libre = { fecha, turno }) a un agente o a un mando
+const adjudicar = (id, quien, autorizado, libre) => guardar(e => {
+  if (libre) (e.ofertas ||= {})[id] = { fecha:libre.fecha, turno:libre.turno, agente:'', libre:1 };
   const o = e.ofertas?.[id];
   if (!o || o.agente || motivo(e, quien, o, autorizado)) return false;
   const sinDescanso = descanso(e, quien, o);
-  o.agente = quien; o.cuando = Date.now(); e.pasadas = 0;
-  if (elige(e) === quien) avanzar(e);
+  o.agente = quien;
+  // Un mando no está en la rueda: ni mueve el turno de elegir ni el icono de WhatsApp
+  if (!MANDOS.includes(quien)) { o.cuando = Date.now(); e.pasadas = 0; if (elige(e) === quien) avanzar(e); }
   anota(e, `Inspector adjudica a ${quien} ${TURNOS[o.turno].toLowerCase()} del ${dia(o.fecha)}${sinDescanso ? ' (sin descanso, con autorización)' : ''}`);
 });
+// Deshacer una adjudicación: el de libre elección se borra; el publicado vuelve a quedar libre
+function desasignar(e, id) {
+  const o = e.ofertas?.[id];
+  if (!o) return false;
+  if (o.libre) delete e.ofertas[id]; else { o.agente = ''; o.apuntado = ''; o.cuando = 0; }
+  e.pasadas = 0;
+}
+function quitarDeMando(id) {
+  const o = estado.ofertas?.[id];
+  if (!o?.agente) return;
+  confirmar(`¿Quitar el turno a ${o.agente}?`, `Turno de ${TURNOS[o.turno].toLowerCase()} · ${dia(o.fecha)}.${o.libre ? '' : ' Vuelve a salir como libre en Turnos.'}${yaApuntado(o) ? ' Ojo: ya está apuntado, quítalo también del Excel del Drive.' : ''}`, () => guardar(e => {
+    const x = e.ofertas?.[id];
+    if (!x?.agente) return false;
+    anota(e, `Turno quitado a ${x.agente}: ${TURNOS[x.turno].toLowerCase()} del ${dia(x.fecha)}`);
+    return desasignar(e, id);
+  }));
+}
 const darTurno = quien => guardar(e => {
   e.turno = ordenar(e.puntos, e.detalle).indexOf(quien); e.pasadas = 0; e.volver = '';
   anota(e, `Inspector: ahora elige ${quien}`);
@@ -448,8 +480,8 @@ const momento = t => new Date(t).toLocaleString('es-ES', { day:'2-digit', month:
 function estadoNota(n) {
   const l = leidosDe(n.id);
   if (n.para) return l[clave(n.para)] ? `✓ Leído por ${esc(n.para)} · ${momento(l[clave(n.para)])}` : `Sin leer por ${esc(n.para)}`;
-  const faltan = AGENTES.filter(a => !l[clave(a)]);
-  return faltan.length ? `Leído ${AGENTES.length - faltan.length} de ${AGENTES.length} · faltan ${faltan.length <= 4 ? faltan.map(a => a.replace('-', '\u2011')).join(', ') : faltan.length}` : '✓ Leído por todos';
+  const faltan = LECTORES.filter(a => !l[clave(a)]);
+  return faltan.length ? `Leído ${LECTORES.length - faltan.length} de ${LECTORES.length} · faltan ${faltan.length <= 4 ? faltan.map(a => a.replace('-', '\u2011')).join(', ') : faltan.length}` : '✓ Leído por todos';
 }
 function pieNota(n) {
   const id = esc(n.id);
@@ -459,7 +491,7 @@ function pieNota(n) {
 function marcarLeido(id) {
   const n = (estado.avisos || []).find(x => x.id === id);
   if (!n) return;
-  const completo = n.para || AGENTES.every(a => a === yo || leidosDe(id)[clave(a)]);
+  const completo = n.para || LECTORES.every(a => a === yo || leidosDe(id)[clave(a)]);
   ponerDato(`leidos/${id}/${clave(yo)}`, Date.now());
   // Aviso a quien la puso; si es para todos, solo cuando la ha leído el último
   if (EN_LINEA && completo) {
@@ -474,7 +506,7 @@ function editarAviso(id) {
   const campo = (t, x) => `<label class="campo"><span>${t}</span>${x}</label>`;
   ventana(`<p><b>Modificar el post-it</b></p>`
     + campo('Texto', `<textarea id="ntexto" rows="3" maxlength="200">${esc(n.texto)}</textarea>`)
-    + campo('Para quién', `<select id="npara"><option value="">Todos</option>${AGENTES.map(a => `<option ${a === n.para ? 'selected' : ''}>${a}</option>`).join('')}</select>`)
+    + campo('Para quién', `<select id="npara"><option value="">Todos</option>${LECTORES.map(a => `<option ${a === n.para ? 'selected' : ''}>${a}</option>`).join('')}</select>`)
     + campo('Día (opcional)', `<input type="date" id="nfecha" value="${n.fecha || ''}">`)
     + '<p class="mu">Al guardar vuelve a salir como sin leer.</p><div class="botones"><button type="button" data-h="cerrar">Cancelar</button><button type="button" class="pri" id="nguardar">Guardar</button></div>');
   $('#nguardar').onclick = () => {
@@ -491,9 +523,9 @@ async function publicarNota(nota, sustituye) {
     anota(est, `Aviso de ${nota.de} para ${nota.para || 'todos'}${sustituye ? ' (modificado)' : ''}`);
   });
   if (sustituye) ponerDato(`leidos/${sustituye}`, null);
-  if (avisarNota && r?.committed !== false) avisarNota(nota.para ? [nota.para] : AGENTES);
+  if (avisarNota && r?.committed !== false) avisarNota(nota.para ? [nota.para] : LECTORES);
 }
-const formNota = (tipo, pista) => `<form id="nota" class="entra" data-tipo="${tipo}"><textarea name="texto" rows="1" maxlength="200" required placeholder="${pista}" aria-label="${pista}"></textarea>${tipo === 'aviso' ? `<label class="campo"><span>Para quién</span><select name="para"><option value="">Todos</option>${AGENTES.map(a => `<option>${a}</option>`).join('')}</select></label>` : ''}<label class="campo"><span>Día (opcional)</span><input type="date" name="fecha"></label><button class="btn2 pri">${tipo === 'aviso' ? 'Publicar' : 'Guardar'}</button></form>`;
+const formNota = (tipo, pista) => `<form id="nota" class="entra" data-tipo="${tipo}"><textarea name="texto" rows="1" maxlength="200" required placeholder="${pista}" aria-label="${pista}"></textarea>${tipo === 'aviso' ? `<label class="campo"><span>Para quién</span><select name="para"><option value="">Todos</option>${LECTORES.map(a => `<option>${a}</option>`).join('')}</select></label>` : ''}<label class="campo"><span>Día (opcional)</span><input type="date" name="fecha"></label><button class="btn2 pri">${tipo === 'aviso' ? 'Publicar' : 'Guardar'}</button></form>`;
 
 
 // Semana del agente, de martes a lunes. Si la actual la libra entera, la próxima en la que trabaja
@@ -561,9 +593,21 @@ const vistas = {
     const fecha = mayus(new Date().toLocaleDateString('es-ES', { weekday:'long', day:'numeric', month:'long' }));
     const tarjeta = (i, n, t, v) => `<button class="box" data-a="ir" data-v="${v}">${ico(i)}<span><b>${n}</b><small>${t}</small></span></button>`;
     let tarjetas, extra = '';
-    if (jefe) {
+    if (oficial()) {
+      const k = casilla(yo, hoy), mesHoy = hoy.slice(0, 7), ant = respuestaDe(yo, mesAnterior());
+      tarjetas = tarjeta('cal', k.c === 'L' ? 'Libre' : (CODIGOS[k.c] || 'No disponible') + (k.c2 ? ' y ' + CODIGOS[k.c2].toLowerCase() : ''), 'Tu turno de hoy', 'cuadrante')
+        + tarjeta('star', hechosDe(yo, mesHoy).length, 'Extras este mes', 'turnos')
+        + tarjeta('chk', ant?.ok === true ? '✓ Hecho' : ant?.ok === false ? 'Error' : 'Día 5', 'Visto bueno', 'turnos')
+        + tarjeta('list', hechosDe(yo, hoy.slice(0, 4)).length, `Extras en ${hoy.slice(0, 4)}`, 'turnos');
+      // El próximo extra que consta en el cuadrante y aún no ha terminado
+      const sig = misExtras(yo).filter(t => !acabado(t.fecha, t.turno, true)).sort((x, y) => x.fecha.localeCompare(y.fecha) || POS[x.turno] - POS[y.turno])[0];
+      const d = sig && new Date(sig.fecha + 'T12:00');
+      extra = `<h6>TU PRÓXIMO EXTRA</h6>${caja(sig
+        ? `<div class="r"><div class="fecha"><b>${d.getDate()}</b><small>${d.toLocaleDateString('es-ES', { month:'short' }).replace('.', '')}</small></div><div class="t"><b>${TURNOS[sig.turno]} · ${HORAS[sig.turno]}</b><small>${mayus(d.toLocaleDateString('es-ES', { weekday:'long' }))}</small></div><span class="pill ok">✓ Asignado</span></div>`
+        : `<div class="r">${ico('cal')}<div class="t"><b>Ninguno asignado</b><small>Cuando conste en el cuadrante saldrá aquí</small></div></div>`)}`;
+    } else if (jefe) {
       const fuera = [...MANDOS, ...AGENTES, ...FUERA].filter(a => AUSENCIAS.includes(casilla(a, hoy).c)).length;
-      tarjetas = tarjeta('list', libres().length, 'Turnos libres', 'turnos') + tarjeta('chk', vigentes().filter(([, o]) => o.agente).length, 'Cubiertos', 'turnos')
+      tarjetas = tarjeta('list', libres().length, 'Turnos libres', 'turnos') + tarjeta('chk', enTurnos().filter(([, o]) => o.agente).length, 'Cubiertos', 'turnos')
         + tarjeta('star', toca || '—', 'Elige ahora', 'turnos') + tarjeta('user', fuera, 'Ausentes hoy', 'cuadrante');
     } else {
       const k = casilla(yo, hoy), puesto = ordenar(estado.puntos, estado.detalle).indexOf(yo) + 1;
@@ -579,14 +623,15 @@ const vistas = {
       : toca === yo ? ['ok', 'Te toca elegir', `${libres().length} libres${plazo() ? ` · plazo ${plazo()}` : ''}`]
       : toca ? ['ok', `Ahora elige ${toca}`, `Reparto en marcha · ${libres().length} ${libres().length === 1 ? 'turno libre' : 'turnos libres'}`] : ['gris', 'Reparto cerrado', 'No hay turnos por elegir'];
     const avisos = postits((estado.avisos || []).filter(n => jefe || !n.para || n.para === yo), '', true);
-    return `<div class="box"><div class="hero">${divisaDe(yo)}<div><h2>Hola, ${jefe ? TRATO[yo] : yo}</h2><small>${esc(fecha)}</small></div></div><div class="cita">«${FRASES[new Date().getDate() - 1]}»</div></div>
+    return `<div class="box"><div class="hero">${divisaDe(yo)}<div><h2>Hola, ${TRATO[yo] || yo}</h2><small>${esc(fecha)}</small></div></div><div class="cita">«${FRASES[new Date().getDate() - 1]}»</div></div>
       ${jefe ? '' : misCitaciones() + semana()}
-      <div class="box ${toca === yo && !parada ? 'tuyo' : ''}"><div class="r"><div class="t grande_"><b><span class="luz ${cabeza[0]}"></span>${cabeza[1]}</b><small>${cabeza[2]}</small></div><button class="btn2 pri" data-a="ir" data-v="${jefe ? 'gestion' : 'turnos'}">${jefe ? 'Gestionar' : toca === yo && !parada ? 'Elegir' : 'Ver turnos'}</button></div></div>
+      ${oficial() ? '' : `<div class="box ${toca === yo && !parada ? 'tuyo' : ''}"><div class="r"><div class="t grande_"><b><span class="luz ${cabeza[0]}"></span>${cabeza[1]}</b><small>${cabeza[2]}</small></div><button class="btn2 pri" data-a="ir" data-v="${jefe ? 'gestion' : 'turnos'}">${jefe ? 'Gestionar' : toca === yo && !parada ? 'Elegir' : 'Ver turnos'}</button></div></div>`}
       <div class="g2">${tarjetas}</div>${extra}
       <h6>TABLÓN DE AVISOS</h6>${caja((avisos || '<div class="r"><p class="mu">No hay avisos.</p></div>') + (jefe ? formNota('aviso', 'Escribe el aviso') : ''))}
       ${jefe ? '' : `<h6>MI AGENDA</h6>${caja(postits(misNotas(), 'quitarnota') + formNota('mia', 'Escribe tu nota'))}<p class="mu">La agenda solo se guarda en este móvil. No escribas datos de terceros.</p>`}`;
   },
   turnos() {
+    if (oficial()) return (estadoAvisos !== 'ok' && bloqueAvisos() ? `<div class="card">${bloqueAvisos()}</div>` : '') + vistaHechos();
     const toca = leToca(), parada = !!estado.parada;
     const pestanas = `<div class="subp">${[['pend', 'Pendientes'], ['hechos', 'Realizados']].map(([k, n]) => `<button data-a="sub" data-sub="${k}" class="${subturnos === k ? 'activo' : ''}" aria-pressed="${subturnos === k}">${n}</button>`).join('')}</div>`;
     if (subturnos === 'hechos') return pestanas + vistaHechos();
@@ -608,7 +653,7 @@ const vistas = {
         : toca === yo && !parada ? `<button class="btn2 pri" data-a="elegir" data-id="${esc(id)}">Me lo quedo</button>` : '<span class="pill">Libre</span>';
       return `<div class="r ${no ? 'bloq' : ''}"><div class="fecha"><b>${d.getDate()}</b><small>${d.toLocaleDateString('es-ES', { month:'short' }).replace('.', '')}</small></div><div class="t"><b>${TURNOS[o.turno]}</b><small>${mayus(d.toLocaleDateString('es-ES', { weekday:'long' }))}</small>${especial(o)}${no ? `<div class="razon">No puedes: ${no}</div>` : ''}</div>${der}</div>`;
     };
-    const v = vigentes(), grupos = [['TURNOS LIBRES', v.filter(([, o]) => !o.agente)], ['CUBIERTOS', v.filter(([, o]) => o.agente)]];
+    const v = enTurnos(), grupos = [['TURNOS LIBRES', v.filter(([, o]) => !o.agente)], ['CUBIERTOS', v.filter(([, o]) => o.agente)]];
     return h + (grupos.filter(([, l]) => l.length).map(([n, l]) => `<h6>${n} · ${l.length}</h6>${caja(l.map(turno).join(''))}`).join('') || '<p class="mu">No hay turnos publicados.</p>');
   },
   docs() {
@@ -651,15 +696,18 @@ const vistas = {
     const sec = (id, t, sub, html) => `<details class="card" data-sec="${id}" ${abiertas.has(id) ? 'open' : ''}><summary><b>${t}</b><span class="mu">${sub}</span></summary>${html}</details>`;
     const lineas = l => l.map(([t, x]) => `<div class="linea"><b>${t}</b><div class="mu">${x}</div></div>`).join('');
     const jefe = gestor();
-    const ficha = jefe ? [JEFES[yo], 'Gestiona la bolsa de extras'] : [yo, `${GRUPO1.includes(yo) ? 'Grupo 1' : 'Grupo 2'} · ${ordenar(estado.puntos, estado.detalle).indexOf(yo) + 1}º en la bolsa · ${estado.puntos[yo].toFixed(2).replace('.', ',')} puntos`];
+    const ficha = jefe ? [JEFES[yo], 'Gestiona la bolsa de extras'] : oficial() ? [yo, 'Los servicios extra te los asigna la jefatura'] : [yo, `${GRUPO1.includes(yo) ? 'Grupo 1' : 'Grupo 2'} · ${ordenar(estado.puntos, estado.detalle).indexOf(yo) + 1}º en la bolsa · ${estado.puntos[yo].toFixed(2).replace('.', ',')} puntos`];
     const avisos = estadoAvisos === 'ok' ? '<div class="card fila"><div><b>Avisos</b><div class="mu">Activados en este móvil</div></div><span class="ok">✓</span></div>'
       : `<div class="card"><b>Avisos</b><div>${bloqueAvisos() || '<span class="mu">Activando…</span>'}</div></div>`;
     const enlace = (url, t, x) => `<a class="card fila ajuste" href="${url}" target="_blank" rel="noopener"><span><b>${t}</b><span class="mu">${x}</span></span><span class="mu">›</span></a>`;
     return `<h3>Ajustes</h3>
-    <div class="card ficha"><span class="rango">${jefe ? TRATO[yo] : 'Agente'}</span>${divisa(yo === 'INSPECTOR' || yo === 'J1')}${yo === 'J1' ? distintivo : ''}<div><b>${ficha[0]}</b><div class="mu">${ficha[1]}</div></div></div>
+    <div class="card ficha"><span class="rango">${TRATO[yo] || 'Agente'}</span>${divisa(yo === 'INSPECTOR' || yo === 'J1', oficial())}${yo === 'J1' ? distintivo : ''}<div><b>${ficha[0]}</b><div class="mu">${ficha[1]}</div></div></div>
     ${EN_LINEA ? `<h3>Mi cuenta</h3>${fila('Cambiar contraseña', 'Mínimo 6 caracteres', 'clave')}` : ''}
     <h3>Este móvil</h3>${EN_LINEA ? avisos : ''}${fila('Probar aviso', 'Manda una notificación a este móvil', 'probaraviso')}${fila('Tamaño de letra', 'Normal · Grande · Muy grande', 'letra', letra()[0] + ' ›')}${fila('Actualizar la app', `Versión ${VERSION}`, 'actualizar')}${fila('Instalar en el móvil', 'Cómo ponerla en la pantalla de inicio', 'instalar')}
-    <h3>Ayuda</h3>${enlace(yo === 'J1' ? 'manual-jefe.pdf' : jefe ? 'manual-inspector.pdf' : 'manual-agente.pdf', 'Manual de uso', jefe ? TRATO[yo] : 'Agente')}${sec('ayuda', 'Cómo funciona', 'Turnos, puntos y avisos', lineas([
+    <h3>Ayuda</h3>${enlace(yo === 'J1' ? 'manual-jefe.pdf' : jefe ? 'manual-inspector.pdf' : 'manual-agente.pdf', 'Manual de uso', TRATO[yo] || 'Agente')}${sec('ayuda', 'Cómo funciona', oficial() ? 'Extras, visto bueno y avisos' : 'Turnos, puntos y avisos', lineas(oficial() ? [
+      ['Tus extras', 'Te los asigna la jefatura y salen en rojo en el cuadrante. En Inicio ves el próximo y en Turnos los realizados, con su PDF, Word y Excel. No entras en el reparto de la bolsa.'],
+      ['Visto bueno', 'El día 5, a las 9:00, revisa el mes anterior y pulsa «Datos bien» o «Error de datos». La jefatura cierra el mes.'],
+      ['Avisos', 'Actívalos en Ajustes para enterarte de los avisos del tablón y del resumen del mes.']] : [
       ['Grupo de WhatsApp', 'Al coger un turno sale un icono de WhatsApp a su lado. Púlsalo, elige el grupo y envía: el mensaje ya lleva los turnos libres y los elegidos, con quién ha cogido cada uno, y a quién le toca elegir si quedan libres. El icono desaparece cuando el siguiente elige.'],
       ['Quién elige', 'Primero quien tiene más puntos. A igualdad, el número de agente más bajo. Quien tiene 0 puntos no entra en el turno: se salta solo.'],
       ['Cuando te toca', 'Pulsa «Me lo quedo» y Aceptar, o «Renuncio esta vez» para que pase al siguiente. Tienes 24 horas para elegir. Si no contestas, a las 24 horas pasa solo al siguiente, sea la hora y el día que sea. Si la elección se para, el reloj se detiene y sigue donde estaba al reanudar. Si la elección está parada, nadie puede elegir hasta que se reanude.'],
@@ -682,7 +730,7 @@ const vistas = {
     const linea = (a, b) => `<div class="linea"><b>${esc(a)}</b><div class="mu">${esc(b)}</div></div>`;
     const detalles = {
       libres:['Turnos libres', libres().map(([, o]) => linea(dia(o.fecha), TURNOS[o.turno])), 'No hay turnos libres.'],
-      cubiertos:['Turnos cubiertos', vigentes().filter(([, o]) => o.agente).map(([, o]) => linea(`${o.agente} · ${TURNOS[o.turno]}`, dia(o.fecha))), 'No hay turnos cubiertos.'],
+      cubiertos:['Turnos cubiertos', enTurnos().filter(([, o]) => o.agente).map(([, o]) => linea(`${o.agente} · ${TURNOS[o.turno]}`, dia(o.fecha))), 'No hay turnos cubiertos.'],
       ausentes:['No disponibles hoy', ausentes.map(a => { const c = casilla(a, hoy).c; return linea(a, PRIVADOS.includes(c) ? 'No disponible' : CODIGOS[c] || 'No disponible'); }), 'Hoy no falta nadie.'],
     };
     const d = detalles[desplegado];
@@ -696,18 +744,17 @@ const vistas = {
     const apuntar = caja(fila('cal', p.length ? `Por apuntar en el Drive: ${p.length}` : 'Cuadrante del Drive al día', p.length ? 'Se quitan solos cuando el Drive ya los tiene' : 'No hay turnos pendientes de apuntar')
       + p.map(([id, o]) => `<div class="r"><div class="t"><b>${esc(o.agente)} · ${TURNOS[o.turno]}</b><small>${esc(dia(o.fecha))}</small></div><button class="btn2 pri" data-a="apuntado" data-id="${esc(id)}">Apuntado</button></div>`).join('')
       + (EN_LINEA && estadoAvisos !== 'ok' && bloqueAvisos() ? `<div class="r">${bloqueAvisos()}</div>` : ''));
-    const publicados = vigentes().map(([id, o]) => `<div class="fila linea"><div>${esc(dia(o.fecha))}<div class="mu">${TURNOS[o.turno]} · ${o.agente || 'libre'}</div>${especial(o)}${porque(id)}</div><div>${o.agente ? `<button data-a="soltar" data-id="${esc(id)}">Liberar</button> ` : ''}<button data-a="borrar" data-id="${esc(id)}" aria-label="Borrar turno">Borrar</button></div></div>`).join('') || '<p class="mu">No hay turnos.</p>';
-    const adj = `<form id="adjudicar"><label class="campo ancho"><span>Turno libre</span><select name="libre" required>${libres().map(([id, o]) => `<option value="${esc(id)}" ${id === paraAdjudicar ? 'selected' : ''}>${esc(dia(o.fecha))} · ${TURNOS[o.turno]}</option>`).join('') || '<option value="">No hay turnos libres</option>'}</select></label>
-      <label class="campo ancho"><span>Para</span><select name="agente" required>${opcionesAgente(estado.ofertas?.[paraAdjudicar] || libres()[0]?.[1])}</select></label><button class="pri ancho">Adjudicar</button></form>
+    const publicados = enTurnos().map(([id, o]) => `<div class="fila linea"><div>${esc(dia(o.fecha))}<div class="mu">${TURNOS[o.turno]} · ${o.agente || 'libre'}</div>${especial(o)}${porque(id)}</div><div>${o.agente ? `<button data-a="soltar" data-id="${esc(id)}">Liberar</button> ` : ''}<button data-a="borrar" data-id="${esc(id)}" aria-label="Borrar turno">Borrar</button></div></div>`).join('') || '<p class="mu">No hay turnos.</p>';
+    const adjudicacion = `${formAdjudicar()}
       <form id="orden"><label class="campo ancho"><span>Quién elige ahora</span><select name="agente">${ordenar(estado.puntos, estado.detalle).filter(a => !sinPuntos(estado, a)).map(a => `<option ${a === elige(estado) ? 'selected' : ''}>${a}</option>`).join('')}</select></label><button class="ancho">Dar el turno de elegir</button></form>${toca ? `<div class="linea"><p class="mu">Ahora elige <b>${toca}</b>. Tiene 24 horas; si no elige, salta solo.</p><div class="botones"><button data-a="saltar">Saltar el turno de ${toca}</button></div></div>` : ''}${estado.volver ? `<p class="mu">Después seguirá ${estado.volver}.</p>` : ''}`;
     // Conceptos añadidos a un funcionario
     const conceptos = formConcepto(hoy);
     return control
-      + `<div class="box tira">${cifra(libres().length, 'Libres', 'libres')}${cifra(vigentes().filter(([, o]) => o.agente).length, 'Cubiertos', 'cubiertos')}${cifra(toca || '—', 'Elige')}${cifra(fuera, 'Ausentes', 'ausentes')}</div>${panel}`
+      + `<div class="box tira">${cifra(libres().length, 'Libres', 'libres')}${cifra(enTurnos().filter(([, o]) => o.agente).length, 'Cubiertos', 'cubiertos')}${cifra(toca || '—', 'Elige')}${cifra(fuera, 'Ausentes', 'ausentes')}</div>${panel}`
       + apuntar
       + `<h6>OFERTAR UN TURNO</h6><div class="box pad"><form id="nueva"><input type="date" name="fecha" required><select name="turno">${Object.entries(TURNOS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><label class="campo ancho"><span>Motivo (solo lo ves tú)</span><input name="motivo" maxlength="80" placeholder="Fiestas, control…"></label><button class="pri ancho">Publicar turno</button></form></div>`
-      + '<h6>TURNOS Y PUNTOS</h6>' + caja(plegable('lista', 'list', 'Turnos publicados', `${vigentes().length} en total`, publicados)
-        + plegable('adjudicar', 'user', 'Adjudicar turno y orden', 'Dar un turno o decidir quién elige', adj)
+      + '<h6>TURNOS Y PUNTOS</h6>' + caja(plegable('lista', 'list', 'Turnos publicados', `${enTurnos().length} en total`, publicados)
+        + plegable('adjudicar', 'user', 'Adjudicar turno y orden', 'Dar un turno o decidir quién elige', adjudicacion)
         + plegable('finales', 'star', 'Puntos finales del mes', 'Total de cada agente', seccionFinales())
         + plegable('log', 'clk', 'Historial', 'Últimos movimientos', ((estado.log || []).map(l => `<div class="linea">${esc(l.texto)}<div class="mu">${new Date(l.t).toLocaleString('es-ES', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })}</div></div>`).join('') || '<p class="mu">Todavía no hay movimientos.</p>') + ((estado.log || []).length ? '<div class="botones"><button data-a="borrarlog">Borrar historial</button></div>' : '')))
       + '<h6>IMPORTES</h6>' + caja(plegable('precios', 'euro', 'Precios', dato('tarifas')?.A ? 'Turno de 8 h · hora' : 'Sin poner: no se pueden sacar informes', panelPrecios())
@@ -728,16 +775,16 @@ const fechaWa = f => `${['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'][new Date(f
 const lineaWa = o => `▫️ ${fechaWa(o.fecha)} · *${o.turno}* (${HORAS_WA[o.turno]} h)`;
 
 // Divisa de la Policía Local CV (inspector: dos barras; agente: solo escudo), con el escudo de San Miguel
-const divisa = insp => `<svg class="divisa" viewBox="0 0 115 67" role="img" aria-label="Divisa de ${insp ? 'inspector' : 'agente'}"><rect x="2" y="2" width="111" height="63" fill="#262c55" stroke="#ffe01b" stroke-width="4"/>${insp ? '<path fill="#ffe01b" d="M8 6h8v55H8zM19 6h8v55h-8z"/>' : ''}<image href="escudo.png" x="${insp ? 58 : 31.5}" y="8" width="52" height="51"/></svg>`;
+const divisa = (insp, ofi) => `<svg class="divisa" viewBox="0 0 115 67" role="img" aria-label="Divisa de ${insp ? 'inspector' : ofi ? 'oficial' : 'agente'}"><rect x="2" y="2" width="111" height="63" fill="#262c55" stroke="#ffe01b" stroke-width="4"/>${insp ? '<path fill="#ffe01b" d="M8 6h8v55H8zM19 6h8v55h-8z"/>' : ofi ? '<path fill="#ffe01b" d="M8 6h8v55H8z"/>' : ''}<image href="escudo.png" x="${insp || ofi ? 58 : 31.5}" y="8" width="52" height="51"/></svg>`;
 // Distintivo de jefatura (lo lleva J-1)
 const distintivo = `<svg class="jefatura" viewBox="0 -2 90 40" role="img" aria-label="Distintivo de jefatura"><path fill="#0b0f33" d="M1 9H33L45-1 57 9H89V29H57L45 37 33 29H1z"/><rect x="5" y="13" width="80" height="12" fill="#0b0f33" stroke="#ffe01b" stroke-width="2.4"/><path fill="#0b0f33" stroke="#ffe01b" stroke-width="2.6" d="M45 4 60 19 45 34 30 19z"/><path fill="#ffe01b" d="M45 11 53 19 45 27 37 19z"/></svg>`;
 // Saludo de Inicio: la divisa de cada uno (el inspector jefe, además, su distintivo)
-const divisaDe = u => `<div class="galon">${divisa(u === 'INSPECTOR' || u === 'J1')}${u === 'J1' ? distintivo : ''}</div>`;
+const divisaDe = u => `<div class="galon">${divisa(u === 'INSPECTOR' || u === 'J1', OFICIALES.includes(u))}${u === 'J1' ? distintivo : ''}</div>`;
 
 // Mensaje del icono de WhatsApp: todos los turnos libres y todos los cogidos, con quién
 function mensajeElegido() {
   const orden = Object.keys(TURNOS);
-  const todos = vigentes().map(([, o]) => o).sort((p, q) => p.fecha.localeCompare(q.fecha) || orden.indexOf(p.turno) - orden.indexOf(q.turno));
+  const todos = enTurnos().map(([, o]) => o).sort((p, q) => p.fecha.localeCompare(q.fecha) || orden.indexOf(p.turno) - orden.indexOf(q.turno));
   const sinCoger = todos.filter(o => !o.agente), cogidos = todos.filter(o => o.agente);
   const arriba = sinCoger.length ? `🚔 *SERVICIOS EXTRAORDINARIOS LIBRES*\n\n${sinCoger.map(lineaWa).join('\n')}` : '🚔 *SERVICIOS EXTRAORDINARIOS*\n\nNo quedan turnos libres.';
   // Solo si quedan turnos y la ronda sigue abierta (leToca devuelve vacío en otro caso)
@@ -756,12 +803,42 @@ function mensajeLibres() {
   return `🚔 *SERVICIOS EXTRAORDINARIOS LIBRES*\n\n${lista.map(o => `▫️ ${fecha(o.fecha)} · *${o.turno}* (${corta[o.turno]} h):`).join('\n')}\n\n1️⃣ Primero cógelo en la app\n2️⃣ Después copia este mensaje y pon tu número al lado`;
 }
 
-// Agentes para adjudicar: los que no pueden (ausentes o ya con turno) salen desactivados
-let paraAdjudicar = '';
-const opcionesAgente = o => '<option value="">Elige agente</option>' + AGENTES.map(a => {
-  const no = o && motivo(estado, a, o, true), aviso = no ? ' (no puede)' : o && descanso(estado, a, o) ? ' (sin descanso)' : '';
-  return `<option value="${a}" ${no ? 'disabled' : ''}>${a}${aviso}</option>`;
-}).join('');
+// Adjudicar: lo elegido se guarda aquí para que no se pierda al repintar la pantalla
+const adj = { quien:'', modo:'publicado', id:'', fecha:'', turno:'TM' };
+// En un turno publicado, quien no puede cogerlo (ausente o ya con turno) sale desactivado
+function formAdjudicar() {
+  const l = libres();
+  if (!l.some(([id]) => id === adj.id)) adj.id = l[0]?.[0] || '';
+  const publicado = adj.modo === 'publicado', o = publicado ? estado.ofertas?.[adj.id] : null;
+  const no = a => o && motivo(estado, a, o, true);
+  if (adj.quien && no(adj.quien)) adj.quien = '';
+  const opcion = a => `<label class="${MANDOS.includes(a) ? 'oro' : ''}"><input type="radio" name="agente" value="${a}" ${a === adj.quien ? 'checked' : ''} ${no(a) ? 'disabled' : ''}><span>${a}${no(a) ? ' <small>no puede</small>' : o && descanso(estado, a, o) ? ' <small>sin descanso</small>' : ''}</span></label>`;
+  const radio = (v, t) => `<label><input type="radio" name="modo" value="${v}" ${adj.modo === v ? 'checked' : ''}><span>${t}</span></label>`;
+  const de = enMandos => vigentes().filter(([, x]) => x.agente && deMando(x) === enMandos);
+  return `<form id="adjudicar"><div class="campo ancho"><span>Para</span><details class="quien"><summary class="${MANDOS.includes(adj.quien) ? 'oro' : ''}">${adj.quien || 'Elige mando o agente'}</summary>
+      <div class="lista"><h6>MANDOS</h6>${MANDOS.map(opcion).join('')}<h6>AGENTES</h6>${AGENTES.map(opcion).join('')}</div></details></div>
+    <div class="campo ancho"><span>Qué turno</span><div class="opc dos">${radio('publicado', 'Turno publicado')}${radio('otro', 'Otro día')}</div></div>
+    ${publicado
+    ? `<label class="campo ancho"><span>Turno libre</span><select name="libre">${l.map(([id, x]) => `<option value="${esc(id)}" ${id === adj.id ? 'selected' : ''}>${esc(dia(x.fecha))} · ${TURNOS[x.turno]}</option>`).join('') || '<option value="">No hay turnos libres</option>'}</select></label>`
+    : `<label class="campo ancho"><span>Día</span><input type="date" name="fecha" min="${iso(new Date())}" value="${adj.fecha}"></label>
+      <label class="campo ancho"><span>Turno</span><select name="turno">${Object.entries(TURNOS).map(([k, v]) => `<option value="${k}" ${k === adj.turno ? 'selected' : ''}>${v} (${HORAS[k]})</option>`).join('')}</select></label>`}
+    <button class="pri ancho">Adjudicar</button></form>`
+    + (de(true).length ? `<div class="linea"><p class="mu">Turnos de mandos (no salen en Turnos)</p>${de(true).map(([id, x]) => `<div class="fila linea"><div><b class="oro">${esc(x.agente)}</b> · ${TURNOS[x.turno]}<div class="mu">${esc(dia(x.fecha))}</div></div><button type="button" data-a="quitarmando" data-id="${esc(id)}">Quitar</button></div>`).join('')}</div>` : '');
+}
+function enviarAdjudicar() {
+  const quien = adj.quien, publicado = adj.modo === 'publicado';
+  if (!quien) return alert('Elige para quién es.');
+  if (publicado && !estado.ofertas?.[adj.id]) return alert('No hay turnos publicados libres. Usa «Otro día».');
+  if (!publicado && (!adj.fecha || adj.fecha < iso(new Date()))) return alert('Elige el día: de hoy en adelante.');
+  const o = publicado ? estado.ofertas[adj.id] : { fecha:adj.fecha, turno:adj.turno };
+  if (motivo(estado, quien, o, true)) return alert(`${quien} no puede: ese día no está disponible, ya tiene ese turno o ya dobla. Míralo en Cuadrante.`);
+  const id = publicado ? adj.id : 'o' + Date.now(), libre = publicado ? null : o, sinDescanso = !!descanso(estado, quien, o);
+  confirmar(`¿Adjudicar a ${quien}?`, `Turno de ${TURNOS[o.turno].toLowerCase()} · ${dia(o.fecha)}${sinDescanso ? `. Atención: ${quien} no tendría descanso entre turnos. Acepta solo si el jefe lo ha autorizado expresamente.` : ''}`, () => {
+    Object.assign(adj, { quien:'', modo:'publicado', id:'', fecha:'' });
+    document.activeElement?.blur();
+    adjudicar(id, quien, sinDescanso, libre);
+  });
+}
 
 // Documentos: la app solo guarda nombre y enlace; los archivos siguen en Drive
 let filtro = '';
@@ -981,9 +1058,9 @@ function datosDe(a, prefijo) {
   return g;
 }
 
-function modelo(prefijo, titulo, firma = 'El Inspector Jefe') {
-  const jefe = gestor();
-  const gente = (jefe ? TODOS() : [yo]).map(a => datosDe(a, prefijo)).filter(hayIngresos);
+function modelo(prefijo, titulo, firma = 'El Inspector Jefe', solo) {
+  const jefe = gestor() && !solo, u = solo || yo;
+  const gente = (jefe ? TODOS() : [u]).map(a => datosDe(a, prefijo)).filter(hayIngresos);
   const partes = [], nombre = a => `${a[0] === 'A' ? 'Agente' : a[0] === 'O' ? 'Oficial' : a === 'J-1' ? 'Inspector Jefe' : 'Inspector'} ${a}`;
   const col = (t, u, eur) => ({ t, u, eur });
   const apartado = (rotulo, cols, filas) => partes.push({ h2:rotulo }, { cols, filas });
@@ -1022,7 +1099,7 @@ function modelo(prefijo, titulo, firma = 'El Inspector Jefe') {
     partes.push({ total:['IMPORTE TOTAL BRUTO', suma(gente.map(g => g.total))] }, { firmas:[firma, 'Conforme'] });
   } else if (gente.length) {
     const g = gente[0];
-    partes.push({ h1:`MIS SERVICIOS EXTRAORDINARIOS · ${yo}`, sub:titulo, hoja:'Resumen' });
+    partes.push({ h1:`MIS SERVICIOS EXTRAORDINARIOS · ${u}`, sub:titulo, hoja:'Resumen' });
     detalle(g);
     apartado('RESUMEN', [col('Apartado', 12), col('Importe €', 4, true)], [['Turnos extraordinarios', g.importe], ['Servicios de especial consideración', g.especial],
       ['Jefatura de servicio', g.jef], ['Prolongación de jornada', g.prol], ['Otros conceptos', g.otros]].filter(([, v]) => v).map(c => ({ c })));
@@ -1037,13 +1114,15 @@ function pedirFirma(formato, prefijo) {
   ventana(`<p><b>¿Quién firma el informe?</b></p><div class="botones firmas"><button type="button" class="pri" data-f="El Inspector Jefe">El Inspector Jefe</button><button type="button" data-f="El Jefe Accidental">El Jefe Accidental</button></div><div class="botones"><button type="button" data-h="cerrar">Cancelar</button></div>`);
   document.querySelectorAll('#hoja [data-f]').forEach(b => b.onclick = () => { $('#hoja').close(); informe(formato, prefijo, b.dataset.f); });
 }
-function informe(formato, prefijo, firma) {
-  if (!dato('tarifas')?.A || (gestor() && !dato('precios'))) return alert('Todavía no están puestos los precios. Se ponen en Gestión › Precios.');
+// «solo» saca el resumen personal de un funcionario (el visto bueno de los mandos)
+function informe(formato, prefijo, firma, solo) {
+  const u = solo || (gestor() ? '' : yo);
+  if (!dato('tarifas')?.A || (u ? u[0] !== 'A' && !precioDe(u) : !dato('precios'))) return alert('Todavía no están puestos los precios. Se ponen en Gestión › Precios.');
   const titulo = prefijo.length === 4 ? `Año ${prefijo}` : nomMes(prefijo);
-  const m = modelo(prefijo, titulo, firma);
+  const m = modelo(prefijo, titulo, firma, solo);
   if (m.vacio) return alert('No hay nada que cobrar en ese periodo.');
-  if (gestor() && !firma) return pedirFirma(formato, prefijo);
-  vistaPrevia(m, titulo, `Extras ${gestor() ? 'todos' : yo} ${prefijo}`, formato);
+  if (!u && !firma) return pedirFirma(formato, prefijo);
+  vistaPrevia(m, titulo, `Extras ${u || 'todos'} ${prefijo}`, formato);
 }
 // ---------- Vista previa: la hoja en pantalla antes de descargar nada ----------
 const FORMATOS = {
@@ -1242,6 +1321,9 @@ function pintar() {
   const pest = document.querySelector('nav [data-v=gestion]');
   pest.hidden = !gestor(); pest.style.display = gestor() ? '' : 'none';
   if (vista === 'gestion' && !gestor()) vista = 'turnos';
+  const puntos_ = document.querySelector('nav [data-v=clasif]');
+  puntos_.hidden = oficial(); puntos_.style.display = oficial() ? 'none' : '';
+  if (vista === 'clasif' && oficial()) vista = 'inicio';
   const caja = $('.tabla'), x = caja?.scrollLeft, y = caja?.scrollTop;
   if (!escribiendo) $('#vista').innerHTML = vistas[vista]();
   if (caja && $('.tabla')) { $('.tabla').scrollLeft = x; $('.tabla').scrollTop = y; }
@@ -1265,23 +1347,28 @@ function notificaciones() {
   if (!estado) return [];
   const l = [], mete = (id, titulo, texto, t) => l.push({ id, titulo, texto, t:t || 0 });
   const turnoDe = o => `${dia(o.fecha)} · ${TURNOS[o.turno].toLowerCase()}`;
+  // El visto bueno propio: agentes, oficiales y mandos
+  const resumenDe = u => {
+    for (const [mes, r] of Object.entries(respuestas(u))) if (r.corregido && r.ok === undefined) mete(`corr:${mes}:${r.corregido}`, 'Resumen corregido', `Revisa ${soloMes(mes)} y da el visto bueno.`, r.corregido);
+    const ahora = new Date(), mes = mesAnterior();
+    if (mes >= PRIMER_MES && ahora.getDate() >= 5 && dato('tarifas')?.A && (u[0] === 'A' || precioDe(u)) && !respuestaDe(u, mes) && hayIngresos(datosDe(u, mes)) && !cerrado(u, mes))
+      mete('res:' + mes, 'Resumen del mes disponible', `Revisa ${soloMes(mes)} y da el visto bueno.`);
+  };
   if (gestor()) {
-    for (const a of AGENTES) for (const [mes, r] of Object.entries(respuestas(a)))
+    if (TODOS().includes(JEFES[yo])) resumenDe(JEFES[yo]);
+    for (const a of TODOS().filter(x => x !== JEFES[yo])) for (const [mes, r] of Object.entries(respuestas(a)))
       if (r.ok === false && !cerrado(a, mes)) mete(`err:${a}:${mes}:${r.t}`, `Error de datos de ${a}`, `Resumen de ${soloMes(mes)}. Está en Gestión.`, r.t);
     for (const n of estado.avisos || []) {
-      const l_ = leidosDe(n.id), quienes = n.para ? [n.para] : AGENTES;
+      const l_ = leidosDe(n.id), quienes = n.para ? [n.para] : LECTORES;
       if (n.de === JEFES[yo] && quienes.every(a => l_[clave(a)])) mete('leido:' + n.id, n.para ? `${n.para} ha leído tu post-it` : 'Todos han leído tu post-it', n.texto, Math.max(...quienes.map(a => l_[clave(a)])));
     }
     if (estado.parada && libres().length) mete('parada:' + estado.parada, 'Elección parada', `Turnos libres: ${libres().length}. Pulsa Inicio en Gestión.`, estado.parada);
     for (const [id, o] of porApuntar()) mete(`apu:${id}:${o.agente}`, 'Turno por apuntar en el Drive', `${o.agente} · ${turnoDe(o)}`);
-  } else if (AGENTES.includes(yo)) {
+  } else if (LECTORES.includes(yo)) {
     if (!estado.parada && leToca() === yo) mete('turno:' + estado.desde, 'Te toca elegir turno', `Turnos libres: ${libres().length}${plazo() ? ` · plazo ${plazo()}` : ''}`, estado.desde);
     for (const c of citacionesDe(yo)) if (!c.recibido && c.fecha >= iso(new Date())) mete('cit:' + c.id, 'Nueva citación', `${cuando(c)} · pulsa Recibido en Inicio`, c.t);
     for (const n of estado.avisos || []) if ((!n.para || n.para === yo) && !leidosDe(n.id)[clave(yo)]) mete('nota:' + n.id, `Aviso de ${n.de || 'la jefatura'} en el tablón`, n.texto, +n.id.slice(1) || 0);
-    for (const [mes, r] of Object.entries(respuestas(yo))) if (r.corregido && r.ok === undefined) mete(`corr:${mes}:${r.corregido}`, 'Resumen corregido', `Revisa ${soloMes(mes)} y da el visto bueno.`, r.corregido);
-    const ahora = new Date(), mes = mesAnterior();
-    if (mes >= PRIMER_MES && ahora.getDate() >= 5 && dato('tarifas')?.A && !respuestaDe(yo, mes) && hayIngresos(datosDe(yo, mes)) && !cerrado(yo, mes))
-      mete('res:' + mes, 'Resumen del mes disponible', `Revisa ${soloMes(mes)} y da el visto bueno.`);
+    resumenDe(yo);
   }
   return l.sort((a, b) => b.t - a.t);
 }
@@ -1424,36 +1511,38 @@ const notaDe = lista => lista.map(x => ({ dia:x.fecha ? mayus(diaLargo(x.fecha))
 // Lo que ve el inspector en su lista
 const notaBreve = lista => lista.map(x => `${x.fecha ? diaBreve(x.fecha) + ': ' : ''}${x.turnos?.every(Boolean) ? `de ${nomTurno(x.turnos[0])} a ${nomTurno(x.turnos[1])}` : x.frases.join(' ')}`).join(' · ');
 const haCambiado = (a, mes, r, g) => r?.ok !== undefined && (!!r.cambiado || cambiosDesde(a, mes, r, g).length > 0);
-const marcaPdf = mes => mes + ':' + (respuestaDe(yo, mes)?.corregido || '');
+const marcaPdf = mes => mes + ':' + (respuestaDe(miCodigo(), mes)?.corregido || '');
 function revisionMensual() {
-  if (revisionPospuesta || !estado || !AGENTES.includes(yo) || $('#hoja').open || $('#previa')?.open || !dato('tarifas')?.A) return;
+  if (revisionPospuesta || !estado || !TODOS().includes(miCodigo()) || $('#hoja').open || $('#previa')?.open || !dato('tarifas')?.A) return;
   if (EN_LINEA && (extra.revision === undefined || extra.anulados === undefined || extra.cierres === undefined)) return;
+  const u = miCodigo();
+  if (u[0] !== 'A' && !precioDe(u)) return;
   // Primero lo que el inspector ha corregido; después, el mes anterior si está sin contestar
-  let mes = Object.keys(respuestas(yo)).sort().find(m => respuestas(yo)[m].corregido && respuestas(yo)[m].ok === undefined);
+  let mes = Object.keys(respuestas(u)).sort().find(m => respuestas(u)[m].corregido && respuestas(u)[m].ok === undefined);
   if (!mes) {
     const ahora = new Date();
     mes = mesAnterior();
     if (mes < PRIMER_MES || ahora.getDate() < 5 || (ahora.getDate() === 5 && ahora.getHours() < 9)) return;
-    const g = datosDe(yo, mes);
+    const g = datosDe(u, mes);
     // Si el inspector lo cerró ya terminado el mes, no se pregunta
-    if (respuestaDe(yo, mes)?.ok !== undefined || !hayIngresos(g) || (cerrado(yo, mes, g) && mesDe(cierreDe(yo, mes).t) > mes)) return;
+    if (respuestaDe(u, mes)?.ok !== undefined || !hayIngresos(g) || (cerrado(u, mes, g) && mesDe(cierreDe(u, mes).t) > mes)) return;
   }
   revisionPospuesta = true;
   leer('pdfVisto:' + yo) === marcaPdf(mes) ? pasoRespuesta(mes) : pasoResumen(mes);
 }
-const verPdf = mes => { escribir('pdfVisto:' + yo, marcaPdf(mes)); pasoRespuesta(mes); informe('pdf', mes); };
-const pasoResumen = mes => hoja(`<p><b>Resumen de ${soloMes(mes)} ${respuestaDe(yo, mes)?.corregido ? 'corregido' : 'disponible'}</b></p>${cuerpoAviso(respuestaDe(yo, mes))}
+const verPdf = mes => { escribir('pdfVisto:' + yo, marcaPdf(mes)); pasoRespuesta(mes); informe('pdf', mes, undefined, miCodigo()); };
+const pasoResumen = mes => hoja(`<p><b>Resumen de ${soloMes(mes)} ${respuestaDe(miCodigo(), mes)?.corregido ? 'corregido' : 'disponible'}</b></p>${cuerpoAviso(respuestaDe(miCodigo(), mes))}
   <button type="button" class="pri toda" data-h="pdf">Ver mi PDF</button><button type="button" class="toda" data-h="luego">Más tarde</button>`, { pdf:() => verPdf(mes) });
 function cuerpoAviso(r) {
   const nota = Object.values(r?.nota || {});
   if (!nota.length) return '<p>Revisa tus servicios antes de dar el visto bueno.</p>';
   return `<p class="mu">${nota.some(n => n.turno) ? 'Ha cambiado el cuadrante' : 'Ha cambiado tu resumen'}:</p>${nota.map(n => `<p>${n.dia ? `<b>${esc(n.dia)}:</b> ` : ''}${esc(n.turno || n.resto || '')}</p>${n.turno && n.resto ? `<p class="mu">${esc(n.resto)}</p>` : ''}`).join('')}`;
 }
-const pasoRespuesta = mes => hoja(`<p><b>¿Están bien los datos de ${soloMes(mes)}?</b></p><p>Total del mes: ${euros(datosDe(yo, mes).total)}</p>
+const pasoRespuesta = mes => hoja(`<p><b>¿Están bien los datos de ${soloMes(mes)}?</b></p><p>Total del mes: ${euros(datosDe(miCodigo(), mes).total)}</p>
   <div class="botones"><button type="button" data-h="error">✕ Error de datos</button><button type="button" class="verde" data-h="bien">✓ Datos bien</button></div>
   <button type="button" class="toda" data-h="pdf">Ver PDF otra vez</button><button type="button" class="toda" data-h="luego">Más tarde</button>`,
   { pdf:() => verPdf(mes), bien:() => pasoBien(mes), error:() => pasoError(mes) });
-const pasoBien = mes => hoja(`<p><b>¿Confirmas que los datos están bien?</b></p><p>El inspector verá que ${yo} ha revisado ${soloMes(mes)}.</p>
+const pasoBien = mes => hoja(`<p><b>¿Confirmas que los datos están bien?</b></p><p>En Gestión quedará que ${miCodigo()} ha revisado ${soloMes(mes)}.</p>
   <div class="botones"><button type="button" data-h="no">Cancelar</button><button type="button" class="pri" data-h="si">Aceptar</button></div>`,
   { no:() => pasoRespuesta(mes), si:() => responder(mes, true, '') });
 const pasoError = (mes, escrito = '') => hoja(`<p><b>Error de datos</b></p><p>Escribe qué no cuadra.</p><textarea rows="3" maxlength="300" id="queFalla">${esc(escrito)}</textarea>
@@ -1464,9 +1553,9 @@ const pasoError = (mes, escrito = '') => hoja(`<p><b>Error de datos</b></p><p>Es
     responder(mes, false, texto);
   } });
 async function responder(mes, ok, texto) {
-  const g = datosDe(yo, mes), total = g.total;
+  const u = miCodigo(), g = datosDe(u, mes), total = g.total;
   $('#hoja').close();
-  await ponerDato(`revision/${clave(yo)}/${mes}`, { ok, texto, total, t:Date.now(), ids:g.keys, cua:cuadranteDe(yo, mes) });
+  await ponerDato(`revision/${clave(u)}/${mes}`, { ok, texto, total, t:Date.now(), ids:g.keys, cua:cuadranteDe(u, mes) });
   if (!ok) { await ponerDato('aviso/error', Date.now()); if (EN_LINEA) { avisar('INSPECTOR'); avisar('J1'); } }
 }
 
@@ -1495,16 +1584,16 @@ function sePuedeCerrar(mes) {
 }
 const corto = t => new Date(t).toLocaleString('es-ES', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
 function filaCierre(mes, x) {
-  const { a, g, r, c } = x, mando = a[0] !== 'A', mal = r?.ok === false, cambiado = haCambiado(a, mes, r, g), bien = r?.ok === true && !cambiado;
+  const { a, g, r, c } = x, rango = a[0] === 'A' ? '' : a[0] === 'O' ? 'Oficial' : a === 'J-1' ? 'Inspector Jefe' : 'Inspector', mal = r?.ok === false, cambiado = haCambiado(a, mes, r, g), bien = r?.ok === true && !cambiado;
   // Lo cambiado desde que contestó; si no contestó, desde el cierre
   const lista = cambiosDesde(a, mes, r?.ok !== undefined ? r : c, g);
   const estado_ = x.cerrado ? ['cerrada', mal ? '🔒 Cerrado · con error' : '🔒 Cerrado']
-    : mando ? ['falta', 'Por cerrar'] : mal ? ['mal', '✕ Error'] : bien ? ['si', '✓ Datos bien']
+    : mal ? ['mal', '✕ Error'] : bien ? ['si', '✓ Datos bien']
     : cambiado ? ['falta', 'Cambiado · sin avisar'] : ['falta', r?.corregido ? 'Avisado' : 'Pendiente'];
-  const detalle = [mal ? `«${esc(r.texto)}»` : '', x.cerrado ? `Cerrado el ${corto(c.t)}` : c ? '<b class="falta">Ingresos nuevos: cierre anulado</b>' : mando ? 'Mando' : '', esc(notaBreve(lista)), euros(g.total)].filter(Boolean).join(' · ');
+  const detalle = [mal ? `«${esc(r.texto)}»` : '', x.cerrado ? `Cerrado el ${corto(c.t)}` : c ? '<b class="falta">Ingresos nuevos: cierre anulado</b>' : rango, esc(notaBreve(lista)), euros(g.total)].filter(Boolean).join(' · ');
   const boton = (accion, texto, clase = '') => `<button type="button" class="${clase}" data-a="${accion}" data-quien="${a}" data-mes="${mes}">${texto}</button>`;
   const botones = x.cerrado ? boton('reabrir', 'Reabrir')
-    : (!mando && r && (mal || cambiado) ? boton('corregido', 'Corregido: avisar') : '') + (sePuedeCerrar(mes) ? boton('cerrarmes', '🔒 Cerrar mes', 'pri') : '');
+    : (r && (mal || cambiado) ? boton('corregido', 'Corregido: avisar') : '') + (sePuedeCerrar(mes) ? boton('cerrarmes', '🔒 Cerrar mes', 'pri') : '');
   return `<div class="linea"><div class="fila"><div><b>${a}</b><div class="mu">${detalle}</div></div><b class="estado ${estado_[0]}">${estado_[1]}</b></div>${botones ? `<div class="acc">${botones}</div>` : ''}</div>`;
 }
 function panelRevision() {
@@ -1606,7 +1695,7 @@ function formConcepto(hoy) {
     + puestos.map(c => `<div class="fila linea"><div><b>${c.a}</b> · ${esc(c.texto)}${c.min ? ' · ' + duracion(c.min) : ''}<div class="mu">${esc(dia(c.fecha))} · ${num2(+c.importe)} €</div></div><button data-a="quitarconcepto" data-id="${esc(c.id)}" data-quien="${c.a}" data-fecha="${c.fecha}" data-texto="${esc(c.a + ' · ' + c.texto)}" aria-label="Quitar">✕</button></div>`).join('');
 }
 
-$('#yo').innerHTML = AGENTES.map(a => `<option ${a === yo ? 'selected' : ''}>${a}</option>`).join('') + Object.entries(JEFES).map(([v, t]) => `<option value="${v}" ${yo === v ? 'selected' : ''}>${t}</option>`).join('');
+$('#yo').innerHTML = [...AGENTES, ...OFICIALES].map(a => `<option ${a === yo ? 'selected' : ''}>${a}</option>`).join('') + Object.entries(JEFES).map(([v, t]) => `<option value="${v}" ${yo === v ? 'selected' : ''}>${t}</option>`).join('');
 $('#yo').onchange = e => { yo = e.target.value; multi = false; marcadas.clear(); escribir('yo', yo); ultimoAvisado = ''; pintar(); };
 $('#rueda').onclick = () => { vista = vista === 'ajustes' ? 'inicio' : 'ajustes'; multi = false; marcadas.clear(); document.activeElement.blur(); pintar(); scrollTo(0, 0); };
 document.querySelector('nav').onclick = e => { const v = e.target.closest('button')?.dataset.v; if (v) { vista = v; multi = false; marcadas.clear(); document.activeElement.blur(); pintar(); } };
@@ -1657,7 +1746,7 @@ function editar(celdas) {
     guardar(est => {
       est.cambios ||= {};
       anota(est, destino.length > 1 ? `Cuadrante: ${destino.length} casillas cambiadas` : `Cuadrante de ${ag} cambiado (${dia(fecha)})`);
-      if (q.startsWith('anular:')) { est.ofertas[q.slice(7)].agente = ''; est.ofertas[q.slice(7)].apuntado = ''; est.pasadas = 0; return; }
+      if (q.startsWith('anular:')) return desasignar(est, q.slice(7));
       for (const [a, f2] of destino) {
         const key = a + '_' + f2;
         if (q === 'original') delete est.cambios[key];
@@ -1714,7 +1803,7 @@ $('#vista').onclick = async e => {
       try { if (!(await avisarCorregido(quien) > 0)) alert(`${quien} no tiene avisos activados en el móvil: le saldrá la ventana al abrir la app.`); }
       catch (err) { console.error(err); alert('No se ha podido enviar la notificación. Le saldrá la ventana al abrir la app.'); }
     });
-    const g = datosDe(quien, mes), r = respuestaDe(quien, mes), cambiado = haCambiado(quien, mes, r, g), sinVb = quien[0] === 'A' && !(r?.ok === true && !cambiado);
+    const g = datosDe(quien, mes), r = respuestaDe(quien, mes), cambiado = haCambiado(quien, mes, r, g), sinVb = !(r?.ok === true && !cambiado);
     const porque = r?.ok === false ? 'Tiene un error sin confirmar.' : cambiado ? 'Sus datos han cambiado desde que contestó.' : mes === hoyMes() ? 'El mes no ha terminado y todavía no lo ha revisado.' : 'No ha contestado.';
     return confirmar(sinVb ? `${quien} no ha dado el visto bueno` : `¿Cerrar ${m} de ${quien}?`, sinVb ? `${porque} ¿Cerrar ${m} igualmente?` : `Total: ${euros(g.total)}. No se podrá cambiar sin reabrirlo.`,
       () => ponerDato('cierres/' + ruta, { t:Date.now(), ids:g.keys, total:g.total, sinVb }));
@@ -1779,6 +1868,7 @@ $('#vista').onclick = async e => {
   if (a === 'borrarlog' && gestor()) confirmar('¿Borrar el historial?', 'Se borran todos los movimientos apuntados hasta ahora. No cambia turnos, puntos ni cuadrante.', () => guardar(est => { est.log = []; }));
   if (a === 'primero') guardar(est => { est.turno = 0; est.pasadas = 0; est.volver = ''; anota(est, 'El reparto vuelve al primero'); });
   if (a === 'soltar') liberar(id);
+  if (a === 'quitarmando') quitarDeMando(id);
   if (a === 'apuntado') guardar(est => { const o = est.ofertas?.[id]; if (!o?.agente) return false; o.apuntado = o.agente; });
   if (a === 'borrar') guardar(est => { delete est.ofertas[id]; est.pasadas = 0; anota(est, 'Turno borrado'); });
 };
@@ -1820,9 +1910,15 @@ $('#vista').onchange = async e => {
     delete frm.dataset.sucio;
     return;
   }
-  if (e.target.name === 'libre' && e.target.closest('#adjudicar')) {
-    paraAdjudicar = e.target.value;
-    e.target.form.elements.agente.innerHTML = opcionesAgente(estado.ofertas?.[paraAdjudicar]);
+  if (e.target.closest('#adjudicar')) {
+    const campo = { agente:'quien', libre:'id', modo:'modo', fecha:'fecha', turno:'turno' }[e.target.name];
+    adj[campo] = e.target.value;
+    // El día y la hora no repintan, para no cerrar el calendario del móvil
+    if (campo === 'fecha' || campo === 'turno') return;
+    const form = e.target.form, caja_ = form.parentElement;
+    document.activeElement.blur();
+    const nuevo = document.createElement('template'); nuevo.innerHTML = formAdjudicar();
+    caja_.replaceChild(nuevo.content.querySelector('form'), form);
     return;
   }
   if (e.target.id !== 'excel' || !puedeCuadrante()) return;
@@ -1848,6 +1944,7 @@ $('#vista').onsubmit = e => {
   // Puntos finales: si hay un dato mal, no se borra lo escrito
   if (form.id === 'finales') return guardarFinales(form, f);
   if (form.id === 'precios') return guardarPrecios(form, f);
+  if (form.id === 'adjudicar') return enviarAdjudicar();
   document.activeElement.blur();
   delete form.dataset.sucio;
   form.reset();
@@ -1858,11 +1955,6 @@ $('#vista').onsubmit = e => {
       est.ofertas[nuevo] = { fecha:f.fecha, turno:f.turno, agente:'' };
       est.pasadas = 0; anota(est, `Publicado turno de ${TURNOS[f.turno].toLowerCase()} del ${dia(f.fecha)}`);
     }).then(() => f.motivo?.trim() && guardarMotivo(nuevo, f.motivo.trim()));
-  }
-  if (form.id === 'adjudicar' && f.libre && f.agente) {
-    const o = estado.ofertas[f.libre];
-    const sinDescanso = descanso(estado, f.agente, o);
-    confirmar(`¿Adjudicar a ${f.agente}?`, `Turno de ${TURNOS[o.turno].toLowerCase()} · ${dia(o.fecha)}${sinDescanso ? `. Atención: ${f.agente} no tendría descanso entre turnos. Acepta solo si el jefe lo ha autorizado expresamente.` : ''}`, () => adjudicar(f.libre, f.agente, !!sinDescanso));
   }
   if (form.id === 'orden') darTurno(f.agente);
   if (form.id === 'concepto') {

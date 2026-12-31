@@ -285,3 +285,22 @@ header{gap:6px}.arma{font-size:10px;font-weight:800;letter-spacing:.14em;text-tr
 .galon{display:flex;flex-direction:column;align-items:center;gap:4px;flex:none}.galon .divisa{width:86px;height:50px;margin:0}.galon .jefatura{width:70px;height:31px}
 .marca>div{display:grid;grid-template-columns:max-content}.marca .cuerpo{text-align:center}
 .marca .arma{display:flex;justify-content:space-between;width:0;min-width:100%;letter-spacing:0}.arma i{width:.45em}.marca small{width:0;overflow:visible}
+
+/* Adjudicar: desplegable propio (mandos en dorado) */
+.oro{color:var(--oro)}
+details.quien>summary{display:flex;justify-content:space-between;align-items:center;margin:0;padding:10px 13px;border:1px solid var(--linea);border-radius:12px;background:var(--card2);font-size:15px;font-weight:600;color:var(--tx);list-style:none}
+details.quien>summary.oro{color:var(--oro);font-weight:800}
+details.quien>summary::-webkit-details-marker{display:none}
+details.quien>summary::after,details.quien[open]>summary::after{content:'▾';color:var(--mu);border:0;background:none;transform:none;width:auto;height:auto;margin:0}
+details.quien[open]>summary::after{content:'▴'}
+.quien .lista{margin-top:6px;border:1px solid var(--oro);border-radius:12px;background:var(--card2);max-height:320px;overflow-y:auto}
+.quien h6{margin:0;padding:9px 13px 5px;font-size:11px;letter-spacing:.14em;color:var(--mu)}
+.quien label{display:block;position:relative;border-top:1px solid var(--linea);font-size:15px;font-weight:600;color:var(--tx)}
+.quien label.oro{color:var(--oro);font-weight:800}
+.quien input{position:absolute;opacity:0;inset:0;margin:0}
+.quien span{display:block;padding:10px 13px}
+.quien input:checked+span{background:var(--card);box-shadow:inset 3px 0 0 var(--oro)}
+.quien input:disabled+span{opacity:.4}
+.quien small{font-size:11px;font-weight:600;color:var(--mu);margin-left:6px}
+.opc.dos{grid-template-columns:1fr 1fr;margin:0}
+details.quien>summary::before{content:none}details.quien>summary{text-align:left}details.quien>summary::after{margin-left:auto}
