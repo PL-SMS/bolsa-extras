@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '6.22';
+const VERSION = '6.23';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -660,7 +660,7 @@ const vistas = {
     ${EN_LINEA ? `<h3>Mi cuenta</h3>${fila('Cambiar contraseña', 'Mínimo 6 caracteres', 'clave')}` : ''}
     <h3>Este móvil</h3>${EN_LINEA ? avisos : ''}${fila('Probar aviso', 'Manda una notificación a este móvil', 'probaraviso')}${fila('Tamaño de letra', 'Normal · Grande · Muy grande', 'letra', letra()[0] + ' ›')}${fila('Actualizar la app', `Versión ${VERSION}`, 'actualizar')}${fila('Instalar en el móvil', 'Cómo ponerla en la pantalla de inicio', 'instalar')}
     <h3>Ayuda</h3>${enlace(yo === 'J1' ? 'manual-jefe.pdf' : jefe ? 'manual-inspector.pdf' : 'manual-agente.pdf', 'Manual de uso', jefe ? TRATO[yo] : 'Agente')}${sec('ayuda', 'Cómo funciona', 'Turnos, puntos y avisos', lineas([
-      ['Grupo de WhatsApp', 'Al coger un turno sale un icono de WhatsApp a su lado. Púlsalo, elige el grupo y envía: el mensaje ya lleva los turnos libres y los elegidos, con quién ha cogido cada uno. El icono desaparece cuando el siguiente elige.'],
+      ['Grupo de WhatsApp', 'Al coger un turno sale un icono de WhatsApp a su lado. Púlsalo, elige el grupo y envía: el mensaje ya lleva los turnos libres y los elegidos, con quién ha cogido cada uno, y a quién le toca elegir si quedan libres. El icono desaparece cuando el siguiente elige.'],
       ['Quién elige', 'Primero quien tiene más puntos. A igualdad, el número de agente más bajo. Quien tiene 0 puntos no entra en el turno: se salta solo.'],
       ['Cuando te toca', 'Pulsa «Me lo quedo» y Aceptar, o «Renuncio esta vez» para que pase al siguiente. Tienes 24 horas para elegir. Si no contestas, a las 24 horas pasa solo al siguiente, sea la hora y el día que sea. Si la elección se para, el reloj se detiene y sigue donde estaba al reanudar. Si la elección está parada, nadie puede elegir hasta que se reanude.'],
       ['Turno bloqueado', 'No se puede coger si estás ausente, si ya trabajas ese turno si ya doblas ese día o si no hay descanso (noche seguida de mañana). Mañana y noche del mismo día sí se puede, si no sales de noche esa mañana. El descanso solo lo puede saltar el inspector con autorización del jefe.'],
@@ -740,7 +740,9 @@ function mensajeElegido() {
   const todos = vigentes().map(([, o]) => o).sort((p, q) => p.fecha.localeCompare(q.fecha) || orden.indexOf(p.turno) - orden.indexOf(q.turno));
   const sinCoger = todos.filter(o => !o.agente), cogidos = todos.filter(o => o.agente);
   const arriba = sinCoger.length ? `🚔 *SERVICIOS EXTRAORDINARIOS LIBRES*\n\n${sinCoger.map(lineaWa).join('\n')}` : '🚔 *SERVICIOS EXTRAORDINARIOS*\n\nNo quedan turnos libres.';
-  return `${arriba}\n\n✅ *TURNOS ELEGIDOS*\n\n${cogidos.map(o => `${lineaWa(o)}: *${o.agente}*`).join('\n')}`;
+  // Solo si quedan turnos y la ronda sigue abierta (leToca devuelve vacío en otro caso)
+  const toca = estado.parada ? '' : leToca();
+  return `${arriba}\n\n✅ *TURNOS ELEGIDOS*\n\n${cogidos.map(o => `${lineaWa(o)}: *${o.agente}*`).join('\n')}${toca ? `\n\n👉 *LE TOCA ELEGIR:* ${toca}` : ''}`;
 }
 // El icono sale en mi turno hasta que otro elige después de mí
 const conIcono = o => o.agente === yo && o.cuando > 0 && !lista().some(([, x]) => x.agente && x.agente !== yo && x.cuando > o.cuando);
