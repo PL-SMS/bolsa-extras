@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.43';
+const VERSION = '6.44';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -728,15 +728,16 @@ const vistas = {
     <p class="mu">Se abren en Google Drive, con los permisos de tu cuenta.</p>`;
   },
   clasif() {
-    const orden = ordenar(estado.puntos, estado.detalle), P = estado.puntos, max = Math.max(...orden.map(a => P[a]), 1), mesP = mesPorDefecto(), i = orden.indexOf(yo);
+    const orden = ordenar(estado.puntos, estado.detalle), P = estado.puntos, max = Math.max(...orden.map(a => P[a]), 1), mesP = mesesGuardados()[0] || mesPorDefecto(), i = orden.indexOf(yo);
+    const T = Object.fromEntries(orden.map(a => [a, turnosDe(a, mesP)])), suma = orden.reduce((n, a) => n + P[a], 0), total = orden.reduce((n, a) => n + T[a], 0);
     const libres_ = orden.filter(a => !sinPuntos(estado, a)), q = elige(estado), sig = libres_[(libres_.indexOf(q) + 1) % libres_.length];
     const [rot, clase] = estado.parada ? ['ELECCIÓN PARADA · LE TOCA', 'parada'] : abierta() ? ['ELIGE AHORA', 'viva'] : ['PRÓXIMO EN ELEGIR', ''];
-    const podio = [1, 0, 2].map(n => `<div class="p${n + 1}${orden[n] === yo ? ' yo' : ''}"><em>${n + 1}</em><b>${orden[n]}</b><span>${num2(P[orden[n]])}</span></div>`).join('');
-    const resto = orden.slice(3).map((a, n) => `<div class="r ${a === yo ? 'mio' : ''}"><span class="n">${n + 4}</span><div class="t"><b>${a}${a === yo ? ' · tú' : ''}</b><div class="barrap"><i style="width:${P[a] / max * 100}%"></i></div></div><b class="pts">${num2(P[a])}</b></div>`).join('');
+    const podio = [1, 0, 2].map(n => `<div class="p${n + 1}${orden[n] === yo ? ' yo' : ''}"><em>${n + 1}</em><b>${orden[n]}</b><span>${num2(P[orden[n]])}</span><small class="pj">${T[orden[n]]} ${T[orden[n]] === 1 ? 'turno' : 'turnos'}</small><small class="pj rr">${ratio(P[orden[n]], T[orden[n]])}</small></div>`).join('');
+    const resto = orden.slice(3).map((a, n) => `<div class="r ${a === yo ? 'mio' : ''}"><span class="n">${n + 4}</span><div class="t"><b>${a}${a === yo ? ' · tú' : ''}</b><div class="barrap"><i style="width:${P[a] / max * 100}%"></i></div></div><span class="cj"><small>turnos</small>${T[a]}</span><span class="cj rr"><small>ratio</small>${ratio(P[a], T[a])}</span><b class="pts">${num2(P[a])}</b></div>`).join('');
     return `<div class="cl"><div class="cl-cab"><img src="escudo.png" alt=""><small>CLASIFICACIÓN DE LA BOLSA</small><b>${nombreMes(mesP)}</b><span>${periodo(mesP)}</span></div>
       <div class="cl-turno"><div class="ahora ${clase}"><small>${rot}</small><b>${q}</b></div><i>›</i><div><small>DESPUÉS</small><b>${sig}</b></div></div>
-      ${i < 0 ? '' : `<div class="cl-yo"><div><small>TU PUESTO</small><b>${i + 1}º</b></div><div><small>TUS PUNTOS</small><b>${num2(P[yo])}</b></div></div>`}
-      <div class="podio">${podio}</div>${caja(resto)}${i < 0 ? '' : miEvolucion() + miHistorial()}</div>`;
+      ${i < 0 ? '' : `<div class="cl-yo"><div><small>TU PUESTO</small><b>${i + 1}º</b></div><div><small>TUS PUNTOS</small><b>${num2(P[yo])}</b></div><div><small>TURNOS</small><b>${T[yo]}</b></div><div><small>PUNTOS / TURNO</small><b>${ratio(P[yo], T[yo])}</b></div></div>`}
+      <div class="podio">${podio}</div>${caja(resto)}<div class="cl-tot"><span><small>MEDIA PUNTOS</small><b>${num2(suma / orden.length)}</b></span><span><small>TURNOS</small><b>${total}</b></span><span><small>RATIO MEDIO</small><b>${ratio(suma, total)}</b></span></div>${i < 0 ? '' : miEvolucion() + miHistorial()}</div>`;
   },
   cuadrante() {
     const n = new Date(mes.getFullYear(), mes.getMonth() + 1, 0).getDate();
@@ -1054,6 +1055,17 @@ const mesesElegibles = () => {
 const opcionesMes = (meses, sel) => meses.map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${nombreMes(k)}</option>`).join('');
 const ordenMes = p => AGENTES.filter(a => p[a] !== undefined).sort((a, b) => p[b] - p[a]);
 let mesPuntos = '', mesVisto = '';
+// Turnos M, T y N (ordinarios y extra) que dice el cuadrante en el periodo de un mes de puntos: del 26 del anterior al 25
+function turnosDe(a, k) {
+  const [y, m] = k.split('-').map(Number);
+  let n = 0;
+  for (let d = new Date(y, m - 2, 26, 12), fin = new Date(y, m - 1, 25, 12); d <= fin; d.setDate(d.getDate() + 1)) {
+    const c = casilla(a, iso(d));
+    n += (c.c === 'MT' ? 2 : [c.c, c.c2].filter(l => ['M', 'T', 'N'].includes(l)).length) + [...(c.x || '')].filter(l => ['M', 'T', 'N'].includes(l)).length;
+  }
+  return n;
+}
+const ratio = (puntos, turnos) => turnos ? num2(puntos / turnos) : '–';
 function seccionFinales() {
   const mes = mesPuntos || mesPorDefecto(), valores = estado.historico?.[mes] || estado.puntos;
   const guardados = mesesGuardados(), ver = guardados.includes(mesVisto) ? mesVisto : guardados[0];
@@ -1068,11 +1080,11 @@ const misMeses = () => mesesGuardados().filter(k => estado.historico[k][yo] !== 
 function miEvolucion() {
   const l = misMeses().slice(0, 6).reverse();
   return `<h6>MI EVOLUCIÓN <span>solo la ves tú</span></h6><div class="cl-evo">${l.map((k, n) => { const v = estado.historico[k][yo];
-    return `<div class="${n === l.length - 1 ? 'ult' : ''}"><b>${num2(v)}</b><i style="height:${Math.max(v * 9, 3)}px"></i><small>${nombreMes(k).slice(0, 3)}</small></div>`; }).join('') || '<p class="mu">Aparecerá cuando se guarde el primer mes.</p>'}</div>`;
+    return `<div class="${n === l.length - 1 ? 'ult' : ''}"><b>${num2(v)}</b><i style="height:${Math.max(v * 9, 3)}px"></i><small>${nombreMes(k).slice(0, 3)}</small><span class="rt">${ratio(v, turnosDe(yo, k))}</span><u>${turnosDe(yo, k)} t.</u></div>`; }).join('') || '<p class="mu">Aparecerá cuando se guarde el primer mes.</p>'}</div>`;
 }
 function miHistorial() {
   const filas = misMeses().map(k => { const puesto = ordenMes(estado.historico[k]).indexOf(yo) + 1;
-    return `<div class="cl-mes"><em class="m${puesto <= 3 ? puesto : 0}">${puesto}º</em><span><b>${nombreMes(k)}</b><small>${periodo(k)}</small></span><strong>${num2(estado.historico[k][yo])}</strong></div>`; }).join('');
+    return `<div class="cl-mes"><em class="m${puesto <= 3 ? puesto : 0}">${puesto}º</em><span><b>${nombreMes(k)}</b><small>${periodo(k)}</small></span><span class="cr"><strong>${num2(estado.historico[k][yo])}</strong><small>${turnosDe(yo, k)} turnos · ${ratio(estado.historico[k][yo], turnosDe(yo, k))}</small></span></div>`; }).join('');
   return `<h6>MI HISTORIAL DE PUNTOS</h6><div class="cl-hist">${filas || '<p class="mu">Todavía no hay meses guardados.</p>'}</div>`;
 }
 
