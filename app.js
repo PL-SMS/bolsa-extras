@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.28';
+const VERSION = '6.29';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -73,7 +73,13 @@ function base(a, fecha) {
   return ['M','T','N'][(((Math.floor((semana - grupo) / 2) + lista.indexOf(a)) % 3) + 3) % 3];
 }
 // Lo que hay en una casilla: turno ordinario (c), extra (x) y oferta de la que viene
+// Enero a noviembre de 2026 es histórico de consulta (nodo aparte): no genera importes, puntos ni avisos
+const enHistorico = f => f >= '2026-01-01' && f < '2026-12-01';
 function casilla(a, fecha, e = estado) {
+  if (enHistorico(fecha)) {
+    const h = dato('hist2026')?.[a + '_' + fecha] || e.cambios?.[a + '_' + fecha] || {};
+    return { c:h.c || 'L', c2:h.c2 || '', h:'', x:h.x || '', manual:h.x || '', ofertas:[] };
+  }
   const m = e.cambios?.[a + '_' + fecha] || {};
   const ofertas = Object.entries(e.ofertas || {}).filter(([, o]) => o.agente === a && o.fecha === fecha);
   const manual = m.x || '';
@@ -142,7 +148,7 @@ function motivo(e, a, o, autorizado) {
 const completar = v => ({ ...inicial(), ...v, ...(v?.reparto || {}), ofertas:v?.reparto?.ofertas || {}, cambios:v?.cambios || {} });
 const REPARTO = ['ofertas','turno','pasadas','volver','log','desde'];
 // Fuera de «bolsa»: cada rama tiene sus propios permisos de lectura
-const extra = { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{}, aviso:null, accidental:{}, solicitudes:{} };
+const extra = { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{}, aviso:null, accidental:{}, solicitudes:{}, hist2026:{} };
 const dato = k => EN_LINEA ? extra[k] : estado?.[k];
 const clave = a => a.replace('-', '').toLowerCase();
 // Nombre de la cuenta: la de J-2 es «inspector»
@@ -260,7 +266,7 @@ async function conectar() {
     const soltar_ = () => {
       dejarMotivos?.(); dejarMotivos = null; motivos = {};
       dejarExtra.forEach(f => f()); dejarExtra = [];
-      Object.assign(extra, { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{}, solicitudes:{}, leidosListo:false });
+      Object.assign(extra, { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{}, solicitudes:{}, hist2026:{}, leidosListo:false });
     };
     // Lo que se puede leer depende de quién entra; un oficial gana y pierde permisos según sus días de mando
     const suscribir = () => {
@@ -271,6 +277,7 @@ async function conectar() {
       if (jefe) dejarMotivos = db.onValue(db.ref(base_, 'privado/motivos'), s => { motivos = s.val() || {}; if (estado) pintar(); }, () => {});
       const oir = (ruta, poner) => dejarExtra.push(db.onValue(db.ref(base_, ruta), s => { poner(s.val()); if (estado) pintar(); }, () => {}));
       oir('tarifas', v => extra.tarifas = v);
+      oir('hist2026', v => extra.hist2026 = v || {});
       oir('leidos', v => { extra.leidos = v || {}; extra.leidosListo = true; });
       if (jefe) {
         oir('privado/precios', v => extra.precios = v);
@@ -708,10 +715,10 @@ const vistas = {
     const visible = c => !gestor() && PRIVADOS.includes(c) ? 'ND' : c;
     const celda = (a, d) => {
       const f = iso(d), k = casilla(a, f), c = visible(k.c), t = c === 'L' ? '' : c === 'MT' ? 'M/T' : c + k.c2, hor = k.h ? `<small>${esc(k.h).replace('-', k.h.includes(':') ? '<br>' : '-')}</small>` : '';
-      return `<td><button class="celda ${k.x ? 'extra' : 'c-' + c} ${marcadas.has(a + '|' + f) ? 'sel' : ''}" aria-pressed="${marcadas.has(a + '|' + f)}" data-a="casilla" data-ag="${a}" data-f="${f}" ${puedeCuadrante() ? '' : 'disabled'} aria-label="${a} día ${d.getDate()}: ${t || 'libre'} ${esc(k.h)}${k.x ? ', extra ' + k.x : ''}">${k.x ? `${t ? `<span>${t}</span>` : ''}<em>${k.x}</em>` : t + hor}</button></td>`;
+      return `<td><button class="celda ${k.x ? 'extra' : 'c-' + c} ${marcadas.has(a + '|' + f) ? 'sel' : ''}" aria-pressed="${marcadas.has(a + '|' + f)}" data-a="casilla" data-ag="${a}" data-f="${f}" ${puedeCuadrante() && !enHistorico(f) ? '' : 'disabled'} aria-label="${a} día ${d.getDate()}: ${t || 'libre'} ${esc(k.h)}${k.x ? ', extra ' + k.x : ''}">${k.x ? `${t ? `<span>${t}</span>` : ''}<em>${k.x}</em>` : t + hor}</button></td>`;
     };
     const ley = (c, t) => `<i><s class="c-${c}">${c}</s>${t}</i>`;
-    return `<div class="mes"><button data-a="mes" data-n="-1" aria-label="Mes anterior">‹</button><b>${mes.toLocaleDateString('es-ES', { month:'long', year:'numeric' })}</b><button data-a="mes" data-n="1" aria-label="Mes siguiente">›</button></div>
+    return `${misPermisos(String(mes.getFullYear()))}<div class="mes"><button data-a="mes" data-n="-1" aria-label="Mes anterior">‹</button><b>${mes.toLocaleDateString('es-ES', { month:'long', year:'numeric' })}</b><button data-a="mes" data-n="1" aria-label="Mes siguiente">›</button></div>
     <p class="mu">${yo === 'J1' ? 'Solo lectura. Lo modifica J-2.' : !gestor() ? 'Solo lectura. Lo modifica el inspector.' : multi ? 'Toca todas las casillas que quieras cambiar y pulsa Cambiar.' : 'Toca una casilla para cambiarla.'}</p>
     ${puedeCuadrante() ? `<div class="botones modo"><button data-a="multi" class="${multi ? 'pri' : ''}">${multi ? 'Seleccionando varios' : 'Seleccionar varios días'}</button></div>` : ''}
     ${puedeCuadrante() && multi ? `<div class="barra"><b>${marcadas.size} marcadas</b><button data-a="multi">Cancelar</button><button class="pri" data-a="cambiar" ${marcadas.size ? '' : 'disabled'}>Cambiar</button></div>` : ''}
@@ -1429,24 +1436,89 @@ function vistaHechos() {
   const todo = jefe ? hechosTodos('') : hechosDe(yo, '');
   const anios = [...new Set([actual, ...todo.map(t => t.fecha.slice(0, 4)), ...Object.keys(estado.cambios || {}).map(k => k.split('_')[1].slice(0, 4))])].filter(y => y <= actual).sort().reverse();
   const anio = anios.includes(anioSel) ? anioSel : actual;
-  const delAnio = todo.filter(t => t.fecha.startsWith(anio)), delMes = todo.filter(t => t.fecha.startsWith(mesHoy));
+  const historico = (jefe ? TODOS() : [yo]).flatMap(a => extrasHistoricos(a).map(t => ({ ...t, agente:a })));
+  const delAnio = [...todo, ...historico].filter(t => t.fecha.startsWith(anio)), delMes = todo.filter(t => t.fecha.startsWith(mesHoy));
   const sinHacer = jefe ? 0 : misExtras(yo).filter(t => t.fecha >= hoy).length;
   const nombreHoy = nomMes(mesHoy).replace(' de ', ' '), mesSolo = nombreHoy.split(' ')[0];
-  const lado = jefe ? `<div class="lado"><div class="mu">AÑO ${anio}</div><b>${delAnio.length}</b><div class="mu">${plural(delAnio.length)}</div></div>` : '<img src="escudo.png" width="70" height="67" alt="">';
+  const lado = jefe ? `<div class="lado"><div class="mu">AÑO ${anio}</div><b>${delAnio.length}</b><div class="mu">${plural(delAnio.length)}</div></div>` : '';
+  const gente = jefe ? TODOS() : [yo], datos = gente.map(a => datosDe(a, mesHoy)), cuenta = f => datos.reduce((n, g) => n + f(g).length, 0);
+  const conJefatura = jefe || yo[0] === 'A';
+  const bocadillos = `<div class="${conJefatura ? 'tres_' : 'dos'}"><div><b>${cuenta(g => g.prolongaciones)}</b>Prolonga&shy;ciones</div><div><b>${cuenta(g => g.conceptos.filter(esJuicio))}</b>Juicios</div>${conJefatura ? `<div><b>${cuenta(g => g.jefaturas)}</b>Jefatura de servicio</div>` : ''}</div>`;
   const porMes = [...Array(12)].map((_, i) => delAnio.filter(t => +t.fecha.slice(5, 7) === i + 1).length), tope = Math.max(...porMes, 1);
-  const otrosMeses = (jefe ? TODOS() : [yo]).flatMap(a => { const g = datosDe(a, anio); return [...g.especiales, ...g.jefaturas, ...g.prolongaciones, ...g.conceptos].map(t => t.fecha.slice(0, 7)); });
-  const anteriores = [...new Set([...delAnio.map(t => t.fecha.slice(0, 7)), ...otrosMeses])].filter(m => m < mesHoy).sort().reverse();
-  return `${anios.length > 1 ? `<label class="campo"><span>Año</span><select name="anio">${anios.map(y => `<option ${y === anio ? 'selected' : ''}>${y}</option>`).join('')}</select></label>` : ''}
-    <div class="card heroe"><div class="fila"><div><div class="mu">${jefe ? '' : yo + ' · '}${nombreHoy.toUpperCase()}</div><b class="grande">${delMes.length}</b><div class="mu">${plural(delMes.length)} ${delMes.length === 1 ? 'realizado' : 'realizados'}</div></div>${lado}</div>${barra(delMes)}${tres(delMes)}</div>
+  return `${miCuadrante()}${anios.length > 1 ? `<label class="campo"><span>Año</span><select name="anio">${anios.map(y => `<option ${y === anio ? 'selected' : ''}>${y}</option>`).join('')}</select></label>` : ''}
+    <div class="card heroe"><div class="fila"><div><div class="mu">${jefe ? '' : yo + ' · '}${nombreHoy.toUpperCase()}</div><b class="grande">${delMes.length}</b><div class="mu">${plural(delMes.length)} ${delMes.length === 1 ? 'realizado' : 'realizados'}</div></div>${lado}</div>${barra(delMes)}${tres(delMes)}${bocadillos}</div>
     ${sinHacer ? `<p class="mu">Adjudicados y aún sin realizar: ${sinHacer}.</p>` : ''}
     ${avisoDescuadre()}
     <div class="card"><div class="fila"><b>${jefe ? 'Año' : 'Tu año'} ${anio}</b><b class="oro">${delAnio.length} ${plural(delAnio.length)}</b></div>
       <div class="meses">${porMes.map((n, i) => `<div title="${n}"><span>${n || ''}</span><i class="${n ? 'hay' : ''}" style="height:${n ? Math.max(8, n / tope * 56) : 3}px"></i>${'EFMAMJJASOND'[i]}</div>`).join('')}</div>${botones(anio)}</div>
     <h3>${jefe ? 'Por funcionario · ' : ''}${mesSolo}</h3>
     <div class="card">${jefe ? porAgentes(delMes, mesHoy) + '<p class="mu">Toca un funcionario para ver sus días.</p>' : delMes.map(ficha).join('') || '<p class="mu">Todavía no hay turnos extra realizados este mes.</p>'}${botones(mesHoy)}</div>
-    ${anteriores.length ? '<h3>Meses anteriores</h3>' : ''}
-    ${anteriores.map(m => { const l = delAnio.filter(t => t.fecha.startsWith(m));
-      return desplegable('mes' + m, 'card', `<b>${nomMes(m)}</b><span class="mu">${resumen(l)}</span>`, (jefe ? porAgentes(l, m) : l.map(ficha).join('')) + botones(m)); }).join('')}`;
+    ${anios.slice().filter(y => y >= '2026').map(y => mesesDe(y, mesHoy, jefe, [...todo, ...historico])).join('')}`;
+}
+// ---------- Histórico mes a mes ----------
+const extrasHistoricos = a => Object.entries(dato('hist2026') || {}).filter(([k, h]) => k.startsWith(a + '_') && h.x && enHistorico(k.slice(a.length + 1)))
+  .flatMap(([k, h]) => [...h.x].reverse().map(l => ({ fecha:k.slice(a.length + 1), turno:'T' + l }))).sort((x, y) => y.fecha.localeCompare(x.fecha));
+const esJuicio = c => [IMPORTES.cj1[2], IMPORTES.cj2[2], IMPORTES.cj3[2]].includes(c.texto);
+const linea = (t, d) => `<div class="hdia"><span>${esc(t)}</span><span class="mu">${esc(d)}</span></div>`;
+function mesesDe(y, mesHoy, jefe, extras) {
+  const gente = jefe ? TODOS() : [yo];
+  const meses = [...Array(12)].map((_, i) => `${y}-${String(i + 1).padStart(2, '0')}`).filter(m => m < mesHoy).reverse().map(m => {
+    const l = extras.filter(t => t.fecha.startsWith(m)).sort((x, y) => y.fecha.localeCompare(x.fecha));
+    const antiguo = enHistorico(m + '-01');
+    const datos = antiguo ? [] : gente.map(a => datosDe(a, m));
+    const otros = datos.flatMap(g => [...g.prolongaciones, ...g.conceptos.filter(esJuicio)].map(c => ({ ...c, a:g.a }))).sort((x, y) => x.fecha.localeCompare(y.fecha));
+    const hayTurnos = antiguo && gente.some(a => Object.keys(dato('hist2026') || {}).some(k => k.startsWith(a + '_' + m)));
+    if (!l.length && !otros.length && !hayTurnos) return '';
+    const cuerpo = (l.length ? (jefe ? porAgentes(l, 'h' + m) : l.map(ficha).join('')) : '<p class="mu">Sin turnos extra.</p>')
+      + otros.map(c => linea(`${fechaCorta(c.fecha)} · ${jefe ? c.a + ' · ' : ''}${c.texto}${c.min ? ' ' + duracion(c.min) : ''}`, '')).join('')
+      + (antiguo ? '<p class="mu">Prolongaciones y juicios: sin datos en la app antes de diciembre de 2026.</p>' : '')
+      + botones(antiguo ? 'h:' + m : m);
+    return desplegable('h' + m, 'sub', `<b>${nomMes(m).split(' ')[0]}</b><span class="mu">${l.length} extra${l.length === 1 ? '' : 's'}</span>`, cuerpo);
+  }).join('');
+  return meses ? desplegable('anio' + y, 'card', `<b>${y}</b><span class="mu">mes a mes</span>`, meses) : '';
+}
+// Informe de servicio de un mes histórico: turnos, sin importes
+const TEXTO_TURNO = { M:'Mañana', T:'Tarde', N:'Noche', MT:'Mañana y tarde', OF:'Oficina', V:'Vacaciones', AP:'Asuntos propios', CP:'Compensación', HF:'Formación', EX:'Examen', ND:'No disponible' };
+const diasMes = m => Array.from({ length:new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate() }, (_, i) => `${m}-${String(i + 1).padStart(2, '0')}`);
+function informeServicio(formato, m) {
+  const jefe = gestor(), partes = [], col = (t, u) => ({ t, u });
+  (jefe ? TODOS() : [yo]).forEach(a => {
+    if (!diasMes(m).some(f => dato('hist2026')?.[a + '_' + f])) return;
+    let ord = 0, ext = 0;
+    const filas = diasMes(m).map(f => ({ f, k:casilla(a, f) })).filter(({ k }) => k.c !== 'L' || k.x).map(({ f, k }) => {
+      const o = k.c === 'L' ? '-' : [k.c, k.c2].filter(Boolean).map(c => TEXTO_TURNO[c] || c).join(' y ');
+      ord += [k.c, k.c2].filter(c => ['M','T','N','MT','OF'].includes(c)).length; ext += k.x.length;
+      return { c:[fechaCorta(f), o, [...k.x].map(l => TEXTO_TURNO[l]).join(' y ') || '-'] };
+    });
+    partes.push({ h1:`SERVICIOS REALIZADOS · ${a}`, sub:nomMes(m), salto:true, hoja:a }, { cols:[col('Día', 4), col('Turno ordinario', 6), col('Turno extra', 6)],
+      filas:[...filas, { c:['Total', `${ord} turnos`, `${ext} extras`], suma:true }] });
+  });
+  if (!partes.length) return alert('No hay turnos de ese mes.');
+  const pie = `Resumen de servicio orientativo, sin valor de certificado · Generado el ${new Date().toLocaleDateString('es-ES')}`;
+  vistaPrevia({ partes, pie }, nomMes(m), `Servicios ${jefe ? 'todos' : yo} ${m}`, formato);
+}
+// ---------- Mi cuadrante (solo lectura) y permisos ----------
+let mesMio = EN_LINEA ? new Date(new Date().getFullYear(), new Date().getMonth(), 1) : new Date(2026, 11, 1), verA = '';
+const aQuien = () => gestor() ? verA || miCodigo() : yo;
+const elegirQuien = () => gestor() ? `<label class="campo ancho"><span>Funcionario</span><select name="vera">${TODOS().map(a => `<option ${a === aQuien() ? 'selected' : ''}>${a}</option>`).join('')}</select></label>` : '';
+function miCuadrante() {
+  const a = aQuien(), m = iso(mesMio).slice(0, 7), hueco = (new Date(m + '-01T12:00').getDay() + 6) % 7;
+  const dias = diasMes(m).map((f, i) => {
+    const k = casilla(a, f), c = !gestor() && PRIVADOS.includes(k.c) ? 'ND' : k.c;
+    const t = k.x || (c === 'L' ? '' : c === 'MT' ? 'M/T' : c + k.c2);
+    return `<span class="${k.x ? 'ex' : 'k-' + c}"><em>${i + 1}</em>${esc(t) || '&nbsp;'}</span>`;
+  }).join('');
+  return `<div class="card micua">${elegirQuien()}<div class="fila"><button type="button" data-a="micua" data-n="-1" aria-label="Mes anterior">‹</button><b>Mi cuadrante · ${nomMes(m).replace(' de ', ' ')}</b><button type="button" data-a="micua" data-n="1" aria-label="Mes siguiente">›</button></div>
+    <div class="mc">${['L','M','X','J','V','S','D'].map(d => `<small>${d}</small>`).join('')}${'<i></i>'.repeat(hueco)}${dias}</div></div>`;
+}
+const PERMISOS = ['V','AP','CP','HF','EX'];
+function misPermisos(anio) {
+  const a = aQuien(), hoy = iso(new Date()), usados = {};
+  for (let m = 1; m <= 12; m++) diasMes(`${anio}-${String(m).padStart(2, '0')}`).filter(f => f <= hoy).forEach(f => { const c = casilla(a, f).c; if (PERMISOS.includes(c)) (usados[c] ||= []).push(f); });
+  const corta = f => new Date(f + 'T12:00').toLocaleDateString('es-ES', { day:'numeric', month:'short' });
+  const total = PERMISOS.reduce((n, c) => n + (usados[c]?.length || 0), 0);
+  return desplegable('perm', 'card', `<b>${gestor() ? 'Permisos' : 'Mis permisos'} ${anio}</b><span class="mu">${gestor() ? a + ' · ' : ''}${total} días gastados</span>`,
+    elegirQuien() + PERMISOS.map(c => `<div class="perm"><s class="c-${c}">${c}</s><span><b>${TEXTO_TURNO[c]}</b><small>${(usados[c] || []).map(corta).join(' · ') || 'Ninguno'}</small></span><strong>${usados[c]?.length || 0}</strong></div>`).join(''));
 }
 
 // ---------- Piezas del diseño ----------
@@ -2000,7 +2072,8 @@ $('#vista').onclick = async e => {
   if (a === 'editarprecios' || a === 'cancelarprecios') { editaPrecios = a === 'editarprecios'; return pintar(); }
   if (a === 'festivos') { verFestivos = !verFestivos; return pintar(); }
   if (a === 'sub') { subturnos = t.dataset.sub; return pintar(); }
-  if (a === 'pdf' || a === 'word' || a === 'excel') return informe(a, t.dataset.p);
+  if (a === 'pdf' || a === 'word' || a === 'excel') return t.dataset.p.startsWith('h:') ? informeServicio(a, t.dataset.p.slice(2)) : informe(a, t.dataset.p);
+  if (a === 'micua') { mesMio = new Date(mesMio.getFullYear(), mesMio.getMonth() + Number(t.dataset.n), 1); return pintar(); }
   if (a === 'copia' && manda()) return entregar(`Copia bolsa ${iso(new Date())}.json`, JSON.stringify({ ...estado, motivos:EN_LINEA ? motivos : estado.motivos, ...(EN_LINEA ? extra : {}) }, null, 1), 'application/json');
   if (a === 'quitarhecho' && gestor()) {
     const o = estado.ofertas?.[id];
@@ -2067,7 +2140,7 @@ $('#vista').onclick = async e => {
   if (a === 'borrar') guardar(est => { delete est.ofertas[id]; est.pasadas = 0; anota(est, 'Turno borrado'); });
 };
 
-$('#vista').addEventListener('change', e => { if (e.target.name === 'anio') { anioSel = e.target.value; e.target.blur(); pintar(); } });
+$('#vista').addEventListener('change', e => { if (e.target.name === 'vera') { verA = e.target.value; e.target.blur(); return pintar(); } if (e.target.name === 'anio') { anioSel = e.target.value; e.target.blur(); pintar(); } });
 $('#vista').addEventListener('change', e => {
   const n = e.target.name, v = e.target.value;
   if (n === 'mesrev') mesRevision = v; else if (n === 'qmes') mesQuitar = v; else if (n === 'qquien') quienQuitar = v; else return;

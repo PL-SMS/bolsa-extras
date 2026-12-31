@@ -331,3 +331,20 @@ details.quien>summary::before{content:none}details.quien>summary{text-align:left
 #felicita small{color:var(--mu)}
 #felicita p{line-height:1.6;margin:8px 0 18px}
 #felicita button{width:100%}
+
+.micua .fila button{min-width:44px;padding:6px 0}
+.micua .mc{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center;margin-top:10px}
+.mc small{color:var(--mu)}
+.mc span{border-radius:9px;padding:4px 0;line-height:1.3;font-weight:700;font-size:13px;background:#0b1330;color:var(--mu)}
+.mc em{display:block;font-style:normal;font-size:10px;font-weight:600;opacity:.8}
+.mc .k-M,.mc .k-OF{background:#ffde4d;color:#1a1405}.mc .k-T{background:#ff9a3d;color:#1a1405}.mc .k-MT{background:linear-gradient(135deg,#ffde4d 50%,#ff9a3d 50%);color:#1a1405}.mc .k-N{background:#4f7cf5;color:#fff}.mc .k-V{background:#22a878;color:#fff}.mc .k-CP,.mc .k-AP{background:#9b63ea;color:#fff}.mc .k-HF,.mc .k-EX{background:#1d93ab;color:#fff}.mc .k-ND,.mc .k-BJ,.mc .k-HOS{background:#626e85;color:#fff}
+.mc .ex{background:#e4e4e8;color:var(--rojo);box-shadow:inset 0 0 0 2px var(--rojo)}
+.dos,.tres_{display:grid;gap:8px;margin-top:8px;text-align:center}
+.dos{grid-template-columns:repeat(2,minmax(0,1fr))}.tres_{grid-template-columns:repeat(3,minmax(0,1fr))}
+.dos>div,.tres_>div{background:#0b133099;border-radius:14px;padding:10px 4px;color:var(--mu);font-size:13px}
+.dos b,.tres_ b{display:block;font-size:24px;color:var(--tx)}
+.hdia{display:flex;justify-content:space-between;gap:8px;padding:10px 2px;border-top:1px solid var(--linea)}
+.perm{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--linea)}
+.perm s{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:9px;text-decoration:none;font-weight:800;font-size:13px}
+.perm span{flex:1}.perm b{display:block}.perm small{color:var(--mu);font-size:12px}
+.perm strong{font-size:24px;color:var(--oro)}
