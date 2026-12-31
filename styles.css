@@ -277,3 +277,4 @@ dialog textarea{width:100%;box-sizing:border-box}
 #previa .pie_{border-top:1px solid #ddd;margin-top:16px;padding-top:6px;font-size:9px;color:#666}
 #previa>.mu{text-align:center;margin:8px 0;font-size:12.5px}
 #previa .descargas{display:flex;gap:8px}#previa .descargas button{flex:1;min-width:0;padding:13px 4px}
+.wa{flex:none;display:flex;padding:6px;color:var(--oro)}.wa svg{width:27px;height:27px;fill:none}

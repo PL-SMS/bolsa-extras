@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '6.18';
+const VERSION = '6.19';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -602,7 +602,8 @@ const vistas = {
     const turno = ([id, o]) => {
       const no = !o.agente && !gestor() ? motivo(estado, yo, o) : '';
       const d = new Date(o.fecha + 'T12:00');
-      const der = o.agente ? `<span class="pill ok">✓ ${esc(o.agente)}</span>`
+      const wa = o.agente === yo ? `<a class="wa" target="_blank" rel="noopener" aria-label="Enviar por WhatsApp" href="https://wa.me/?text=${encodeURIComponent(mensajeElegido(o))}">${ICONO_WA}</a>` : '';
+      const der = o.agente ? `${wa}<span class="pill ok">✓ ${esc(o.agente)}</span>`
         : no ? '<span class="pill">Bloqueado</span>'
         : toca === yo && !parada ? `<button class="btn2 pri" data-a="elegir" data-id="${esc(id)}">Me lo quedo</button>` : '<span class="pill">Libre</span>';
       return `<div class="r ${no ? 'bloq' : ''}"><div class="fecha"><b>${d.getDate()}</b><small>${d.toLocaleDateString('es-ES', { month:'short' }).replace('.', '')}</small></div><div class="t"><b>${TURNOS[o.turno]}</b><small>${mayus(d.toLocaleDateString('es-ES', { weekday:'long' }))}</small>${especial(o)}${no ? `<div class="razon">No puedes: ${no}</div>` : ''}</div>${der}</div>`;
@@ -663,6 +664,7 @@ const vistas = {
     ${EN_LINEA ? `<h3>Mi cuenta</h3>${fila('Cambiar contraseña', 'Mínimo 6 caracteres', 'clave')}` : ''}
     <h3>Este móvil</h3>${EN_LINEA ? avisos : ''}${fila('Probar aviso', 'Manda una notificación a este móvil', 'probaraviso')}${fila('Tamaño de letra', 'Normal · Grande · Muy grande', 'letra', letra()[0] + ' ›')}${fila('Actualizar la app', `Versión ${VERSION}`, 'actualizar')}${fila('Instalar en el móvil', 'Cómo ponerla en la pantalla de inicio', 'instalar')}
     <h3>Ayuda</h3>${enlace(yo === 'J1' ? 'manual-jefe.pdf' : jefe ? 'manual-inspector.pdf' : 'manual-agente.pdf', 'Manual de uso', jefe ? TRATO[yo] : 'Agente')}${sec('ayuda', 'Cómo funciona', 'Turnos, puntos y avisos', lineas([
+      ['Grupo de WhatsApp', 'Al coger un turno sale un icono de WhatsApp a su lado. Púlsalo, elige el grupo y envía: el mensaje ya lleva los turnos libres y el turno que has cogido. El icono se queda hasta que pasa el turno.'],
       ['Quién elige', 'Primero quien tiene más puntos. A igualdad, el número de agente más bajo. Quien tiene 0 puntos no entra en el turno: se salta solo.'],
       ['Cuando te toca', 'Pulsa «Me lo quedo» y Aceptar, o «Renuncio esta vez» para que pase al siguiente. Tienes 24 horas para elegir. Si no contestas, a las 24 horas pasa solo al siguiente, sea la hora y el día que sea. Si la elección se para, el reloj se detiene y sigue donde estaba al reanudar. Si la elección está parada, nadie puede elegir hasta que se reanude.'],
       ['Turno bloqueado', 'No se puede coger si estás ausente, si ya trabajas ese turno si ya doblas ese día o si no hay descanso (noche seguida de mañana). Mañana y noche del mismo día sí se puede, si no sales de noche esa mañana. El descanso solo lo puede saltar el inspector con autorización del jefe.'],
@@ -723,6 +725,19 @@ const vistas = {
         + plegable('ajustes', 'set', 'Reparto y pruebas', 'Plazos y reinicio', `<div class="botones"><button data-a="primero">Empezar por el primero</button>${EN_LINEA ? '' : '<button data-a="reiniciar">Reiniciar demo</button>'}</div>`));
   }
 };
+
+const ICONO_WA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.47 14.38c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.39-1.48-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.6.13-.14.3-.35.45-.53.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.61-.92-2.2-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.8.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.2 5.08 4.49.71.3 1.26.49 1.7.63.71.23 1.36.19 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.13-.27-.2-.57-.35M12.05 21.79h-.01a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.74.98 1-3.65-.24-.37a9.86 9.86 0 0 1-1.51-5.26C2.16 6.45 6.6 2.01 12.05 2.01a9.82 9.82 0 0 1 6.99 2.9 9.82 9.82 0 0 1 2.89 6.99c0 5.45-4.44 9.89-9.88 9.89M20.46 3.49A11.8 11.8 0 0 0 12.05 0C5.5 0 .16 5.34.16 11.89c0 2.1.55 4.14 1.59 5.95L.06 24l6.3-1.65a11.9 11.9 0 0 0 5.68 1.45h.01c6.55 0 11.89-5.34 11.89-11.89a11.8 11.8 0 0 0-3.48-8.42"/></svg>';
+const HORAS_WA = { TM:'06-14', TT:'14-22', TN:'22-06' };
+const fechaWa = f => `${['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'][new Date(f + 'T12:00').getDay()]} ${f.slice(8)}/${f.slice(5, 7)}`;
+const lineaWa = o => `▫️ ${fechaWa(o.fecha)} · *${o.turno}* (${HORAS_WA[o.turno]} h)`;
+
+// Mensaje del icono de WhatsApp de mi turno: los libres arriba y el turno que he cogido abajo
+function mensajeElegido(o) {
+  const orden = Object.keys(TURNOS);
+  const lista = libres().map(([, l]) => l).sort((p, q) => p.fecha.localeCompare(q.fecha) || orden.indexOf(p.turno) - orden.indexOf(q.turno));
+  const arriba = lista.length ? `🚔 *SERVICIOS EXTRAORDINARIOS LIBRES*\n\n${lista.map(lineaWa).join('\n')}` : '🚔 *SERVICIOS EXTRAORDINARIOS*\n\nNo quedan turnos libres.';
+  return `${arriba}\n\n✅ *TURNO ELEGIDO*\n${lineaWa(o)}: *${o.agente}*`;
+}
 
 // Mensaje de WhatsApp: cada uno coge el turno en la app y después se apunta en el grupo
 function mensajeLibres() {
