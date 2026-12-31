@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.26';
+const VERSION = '6.27';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -288,7 +288,8 @@ async function conectar() {
         oir('revision/' + n, v => extra.revision = { [n]:v || {} });
         // El oficial manda citaciones siempre y solo lee el precio de su categoría
         if (n[0] === 'o') { oir('citaciones', v => extra.citaciones = v || {}); oir('privado/precios/O', v => extra.precios = { O:v }); }
-        else { oir('citaciones/' + n, v => extra.citaciones = { [n]:v || {} }); oir('solicitudes/' + n, v => extra.solicitudes = { [n]:v || {} }); }
+        else oir('citaciones/' + n, v => extra.citaciones = { [n]:v || {} });
+        oir('solicitudes/' + n, v => extra.solicitudes = { [n]:v || {} });
       }
     };
     // Empieza o termina el mando sin cerrar la app
@@ -662,7 +663,7 @@ const vistas = {
   turnos() {
     const toca = leToca(), parada = !!estado.parada;
     const pestanas = `<div class="subp">${[['pend', 'Pendientes'], ['hechos', 'Realizados']].map(([k, n]) => `<button data-a="sub" data-sub="${k}" class="${subturnos === k ? 'activo' : ''}" aria-pressed="${subturnos === k}">${n}</button>`).join('')}</div>`;
-    if (subturnos === 'hechos') return pestanas + vistaHechos() + (yo[0] === 'A' ? formSolicitud() : '');
+    if (subturnos === 'hechos') return pestanas + vistaHechos() + (TODOS().includes(miCodigo()) ? formSolicitud() : '');
     let h = pestanas;
     const cabeza = parada ? ['rojo', 'Elección parada', 'El inspector la reanudará. De momento no se puede elegir.']
       : toca === yo ? ['ok', 'Te toca elegir', `Coge un turno o renuncia.${plazo() ? ` Plazo: ${plazo()}.` : ''}`]
@@ -873,10 +874,10 @@ function soloVer(html) {
 const sol = { concepto:'prol', min:'', fecha:'', carta:'' };
 const CONCEPTOS_SOL = ['prol', 'cj1', 'cj2', 'cj3'];
 const IMPORTES_SOL = k => k === 'prol' ? 'Prolongación de jornada' : IMPORTES[k][2];
-const solicitudes = a => (a ? [a] : AGENTES).flatMap(q => Object.entries(dato('solicitudes')?.[clave(q)] || {}).map(([id, x]) => ({ ...x, id, a:q }))).sort((x, y) => y.t - x.t);
+const solicitudes = a => (a ? [a] : TODOS()).flatMap(q => Object.entries(dato('solicitudes')?.[clave(q)] || {}).map(([id, x]) => ({ ...x, id, a:q }))).sort((x, y) => y.t - x.t);
 const detalleSol = x => `${IMPORTES_SOL(x.concepto)}${x.min ? ' · ' + duracion(x.min) : ''}`;
 function formSolicitud() {
-  const mias = solicitudes(yo).slice(0, 10);
+  const mias = solicitudes(miCodigo()).slice(0, 10);
   const html = `<form id="solicitud"><label class="campo ancho"><span>Concepto</span><select name="concepto">${CONCEPTOS_SOL.map(k => `<option value="${k}" ${k === sol.concepto ? 'selected' : ''}>${IMPORTES_SOL(k)}</option>`).join('')}</select></label>
     ${sol.concepto === 'prol' ? `<label class="campo ancho"><span>Duración</span><select name="min"><option value="">Elige duración</option>${Array.from({ length:16 }, (_, i) => (i + 1) * 30).map(v => `<option value="${v}" ${String(v) === String(sol.min) ? 'selected' : ''}>${duracion(v)}</option>`).join('')}</select></label>` : ''}
     <label class="campo ancho"><span>Día</span><input type="date" name="fecha" max="${iso(new Date())}" value="${sol.fecha}"></label>
@@ -892,13 +893,13 @@ async function enviarSolicitud(f) {
   if (!f.fecha || f.fecha > iso(new Date())) return alert('Elige el día en que se hizo.');
   if (!carta) return alert('Anota el número de carta de SYSPOL.');
   confirmar('¿Enviar a Jefatura?', `${IMPORTES_SOL(f.concepto)}${prol ? ' · ' + duracion(+f.min) : ''} · ${dia(f.fecha)} · carta ${carta}`, async () => {
-    const quien = yo;
+    const quien = miCodigo();
     Object.assign(sol, { concepto:'prol', min:'', fecha:'', carta:'' });
     document.activeElement?.blur();
     await ponerDato(`solicitudes/${clave(quien)}/s${Date.now()}`, { concepto:f.concepto, fecha:f.fecha, carta, t:Date.now(), estado:'pendiente', ...(prol ? { min:+f.min } : {}) });
     if (!EN_LINEA) return;
     await ponerDato('aviso/solicitud', Date.now());
-    avisar?.('INSPECTOR'); avisar?.('J1');
+    ['INSPECTOR', 'J1'].filter(j => j !== yo).forEach(j => avisar?.(j));
   });
 }
 function panelSolicitudes() {
@@ -1507,6 +1508,7 @@ function notificaciones() {
   };
   if (gestor()) {
     if (TODOS().includes(JEFES[yo])) resumenDe(JEFES[yo]);
+    if (TODOS().includes(JEFES[yo])) for (const x of solicitudes(JEFES[yo]).filter(x => x.estado !== 'pendiente')) mete(`solr:${x.id}:${x.estado}`, `Jefatura: ${x.estado}`, `${IMPORTES_SOL(x.concepto)} · ${dia(x.fecha)}`, x.t);
     for (const a of TODOS().filter(x => x !== JEFES[yo])) for (const [mes, r] of Object.entries(respuestas(a)))
       if (r.ok === false && !cerrado(a, mes)) mete(`err:${a}:${mes}:${r.t}`, `Error de datos de ${a}`, `Resumen de ${soloMes(mes)}. Está en Gestión.`, r.t);
     for (const n of estado.avisos || []) {
