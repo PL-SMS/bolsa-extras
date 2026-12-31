@@ -283,3 +283,5 @@ header{gap:6px}.arma{font-size:10px;font-weight:800;letter-spacing:.14em;text-tr
 @media (max-width:379px){.marca{gap:7px}.marca img{width:46px;height:44px}.marca .cuerpo{font-size:16px}header select{width:74px;padding-left:8px;padding-right:4px}#rueda,#campana{padding-left:4px;padding-right:4px}}
 @media (max-width:339px){header{padding-left:10px;padding-right:10px;gap:3px}.marca{gap:5px}.marca img{width:36px;height:35px}.marca .cuerpo{font-size:13px}.arma{font-size:8.5px;letter-spacing:.08em}.marca small{font-size:10px}header select{width:66px;padding-left:6px;padding-right:2px}#rueda,#campana{padding-left:2px;padding-right:2px}}
 .galon{display:flex;flex-direction:column;align-items:center;gap:4px;flex:none}.galon .divisa{width:86px;height:50px;margin:0}.galon .jefatura{width:70px;height:31px}
+.marca>div{display:grid;grid-template-columns:max-content}.marca .cuerpo{text-align:center}
+.marca .arma{display:flex;justify-content:space-between;width:0;min-width:100%;letter-spacing:0}.arma i{width:.45em}.marca small{width:0;overflow:visible}
