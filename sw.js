@@ -1,4 +1,4 @@
-const CACHE = 'bolsa-v6.30';
+const CACHE = 'bolsa-v6.32';
 const FICHEROS = ['./','index.html','styles.css','app.js','importar.js','informes.js','config.js','manifest.webmanifest','icon-192.png','icon-512.png','escudo.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHEROS.map(f => new Request(f, { cache:'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('bolsa-') && x !== CACHE).map(x => caches.delete(x)))).then(() => clients.claim())));
@@ -29,6 +29,10 @@ async function queAviso() {
     await anota('./recordatorioVisto', rec.t);
     const tramos = { M:'de mañana (06:00 a 14:00)', T:'de tarde (14:00 a 22:00)', N:'de noche (22:00 a 06:00)' };
     return ['Mañana tienes turno extra', 'Recuerda: turno ' + [...rec.x].map(l => tramos[l]).filter(Boolean).join(' y ') + '.', 'recordatorio'];
+  }
+  if (rol === 'a24' && av.sugerencia && av.sugerencia > Number(await apunte('./sugerenciaVista')) && Date.now() - av.sugerencia < 432e5) {
+    await anota('./sugerenciaVista', av.sugerencia);
+    return ['Nueva sugerencia', 'Abre la app y mírala en la campana o en Ajustes.', 'sugerencia'];
   }
   if (rol === 'inspector' || rol === 'j1') {
     if (av.error && av.error > Number(await apunte('./errorVisto')) && Date.now() - av.error < 432e5) {

@@ -348,3 +348,4 @@ details.quien>summary::before{content:none}details.quien>summary{text-align:left
 .perm s{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:9px;text-decoration:none;font-weight:800;font-size:13px}
 .perm span{flex:1}.perm b{display:block}.perm small{color:var(--mu);font-size:12px}
 .perm strong{font-size:24px;color:var(--oro)}
+.sug textarea{width:100%;resize:vertical}.sug p{white-space:pre-wrap;overflow-wrap:anywhere}.sug.hecha{opacity:.6}

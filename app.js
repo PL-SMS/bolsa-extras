@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.30';
+const VERSION = '6.32';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -148,7 +148,7 @@ function motivo(e, a, o, autorizado) {
 const completar = v => ({ ...inicial(), ...v, ...(v?.reparto || {}), ofertas:v?.reparto?.ofertas || {}, cambios:v?.cambios || {} });
 const REPARTO = ['ofertas','turno','pasadas','volver','log','desde'];
 // Fuera de «bolsa»: cada rama tiene sus propios permisos de lectura
-const extra = { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{}, aviso:null, accidental:{}, solicitudes:{}, hist2026:{} };
+const extra = { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{}, aviso:null, accidental:{}, solicitudes:{}, hist2026:{}, sugerencias:{} };
 const dato = k => EN_LINEA ? extra[k] : estado?.[k];
 const clave = a => a.replace('-', '').toLowerCase();
 // Nombre de la cuenta: la de J-2 es «inspector»
@@ -233,6 +233,12 @@ async function conectar() {
       await db.set(db.ref(base_, 'aviso/turno'), Date.now()).catch(err => console.error(err));
       return avisar(quien);
     };
+    enviarSug = async (id, o) => {
+      try { await db.set(db.ref(base_, 'sugerencias/' + id), o); } catch (err) { console.error(err); return false; }
+      await db.set(db.ref(base_, 'aviso/sugerencia'), Date.now()).catch(err => console.error(err));
+      avisar(SOPORTE);
+      return true;
+    };
     avisarCorregido = async a => {
       const moviles = Object.keys((await db.get(db.ref(base_, 'subs/' + cuenta(a)))).val() || {});
       for (const id of moviles) await ponerDato('aviso/corregido/' + id, Date.now());
@@ -266,7 +272,7 @@ async function conectar() {
     const soltar_ = () => {
       dejarMotivos?.(); dejarMotivos = null; motivos = {};
       dejarExtra.forEach(f => f()); dejarExtra = [];
-      Object.assign(extra, { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{}, solicitudes:{}, hist2026:{}, leidosListo:false });
+      Object.assign(extra, { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{}, solicitudes:{}, hist2026:{}, sugerencias:{}, leidosListo:false });
     };
     // Lo que se puede leer depende de quién entra; un oficial gana y pierde permisos según sus días de mando
     const suscribir = () => {
@@ -278,6 +284,7 @@ async function conectar() {
       const oir = (ruta, poner) => dejarExtra.push(db.onValue(db.ref(base_, ruta), s => { poner(s.val()); if (estado) pintar(); }, () => {}));
       oir('tarifas', v => extra.tarifas = v);
       oir('hist2026', v => extra.hist2026 = v || {});
+      if (n === clave(SOPORTE)) oir('sugerencias', v => extra.sugerencias = v || {});
       oir('leidos', v => { extra.leidos = v || {}; extra.leidosListo = true; });
       if (jefe) {
         oir('privado/precios', v => extra.precios = v);
@@ -741,6 +748,7 @@ const vistas = {
     <div class="card ficha"><span class="rango">${TRATO[yo] || 'Agente'}</span>${divisa(yo === 'INSPECTOR' || yo === 'J1', oficial())}${yo === 'J1' ? distintivo : ''}<div><b>${ficha[0]}</b><div class="mu">${ficha[1]}</div></div></div>
     ${EN_LINEA ? `<h3>Mi cuenta</h3>${fila('Cambiar contraseña', 'Mínimo 6 caracteres', 'clave')}` : ''}
     <h3>Este móvil</h3>${EN_LINEA ? avisos : ''}${fila('Probar aviso', 'Manda una notificación a este móvil', 'probaraviso')}${fila('Tamaño de letra', 'Normal · Grande · Muy grande', 'letra', letra()[0] + ' ›')}${fila('Actualizar la app', `Versión ${VERSION}`, 'actualizar')}${fila('Instalar en el móvil', 'Cómo ponerla en la pantalla de inicio', 'instalar')}
+    ${panelSugerencias()}
     <h3>Ayuda</h3>${enlace(yo === 'J1' ? 'manual-jefe.pdf' : jefe ? 'manual-inspector.pdf' : 'manual-agente.pdf', 'Manual de uso', TRATO[yo] || 'Agente')}${sec('ayuda', 'Cómo funciona', oficial() ? 'Extras, visto bueno y avisos' : 'Turnos, puntos y avisos', lineas(oficial() ? [
       ['Tus extras', 'Te los asigna la jefatura y salen en rojo en el cuadrante. En Inicio ves el próximo y en Turnos los realizados, con su PDF, Word y Excel. No entras en el reparto de la bolsa.'],
       ['Visto bueno', 'El día 5, a las 9:00, revisa el mes anterior y pulsa «Datos bien» o «Error de datos». La jefatura cierra el mes.'],
@@ -757,6 +765,7 @@ const vistas = {
       ['Salud', 'Al leer el cuadrante del Drive no se guardan los motivos de baja.'],
       ['Quién lo ve', 'Solo las cuentas de la app. Cada agente ve su precio y sus conceptos; los precios de mandos y los conceptos de los demás solo los ven J-1, J-2 y, los días que tenga el mando, el oficial jefe accidental.'],
       ['Dónde está', 'En Firebase (Google), en servidores de Europa. Los avisos pasan por Cloudflare y van sin contenido.'],
+      ['Sugerencias', 'El texto que envías y tu indicativo solo los lee A-24, que mantiene la app.'],
       ['Mi agenda', 'Tus notas personales se quedan solo en tu móvil.']]))}
     ${jefe ? enlace('manual.pdf', 'Manual de mantenimiento', 'PDF') : ''}
     ${EN_LINEA ? '<div class="botones"><button class="salir" data-a="salir">Cerrar sesión</button></div>' : ''}`;
@@ -1578,6 +1587,33 @@ function pintar() {
   revisionMensual();
 }
 
+// ---------- Sugerencias y errores: las envía cualquiera y solo las lee quien mantiene la app ----------
+const SOPORTE = 'A-24';
+let borrador = { tipo:'Sugerencia', texto:'' };
+let enviarSug = async (id, o) => { await ponerDato('sugerencias/' + id, o); return true; };
+const sugerencias = () => Object.entries(dato('sugerencias') || {}).map(([id, s]) => ({ ...s, id })).sort((a, b) => !!a.hecho - !!b.hecho || b.t - a.t);
+const deQuien = d => d === 'inspector' ? 'J-2' : d[0].toUpperCase() + '-' + d.slice(1);
+function panelSugerencias() {
+  if (yo !== SOPORTE) return `<h3>Sugerencias</h3><div class="card sug"><b>Dime qué falta o el error que detectas</b>
+    <label class="campo ancho"><span>Tipo</span><select name="sugtipo">${['Sugerencia', 'Error'].map(t => `<option ${t === borrador.tipo ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <label class="campo ancho"><span>Mensaje</span><textarea name="sugtexto" rows="4" maxlength="800" placeholder="Ej.: en Turnos me falta… / al pulsar PDF pasa…">${esc(borrador.texto)}</textarea></label>
+    <div class="botones"><button type="button" class="pri" data-a="sugenviar">Enviar</button></div>
+    <p class="mu">Se envía con tu indicativo. No pongas nombres ni datos de actuaciones.</p></div>`;
+  const l = sugerencias(), n = l.filter(s => !s.hecho).length;
+  return `<h3>Sugerencias recibidas · ${n} sin hacer</h3>` + (l.map(s => `<div class="card sug ${s.hecho ? 'hecha' : ''}"><div class="fila"><b>${deQuien(s.de)} · ${esc(s.tipo)}</b><span class="mu">${new Date(s.t).toLocaleDateString('es-ES', { day:'numeric', month:'short' })}${s.hecho ? ' · hecho' : ''}</span></div>
+    <p>${esc(s.texto)}</p><div class="botones">${s.hecho ? '' : `<button type="button" class="pri" data-a="sughecho" data-id="${s.id}">Hecho</button>`}<button type="button" data-a="sugborrar" data-id="${s.id}">Borrar</button></div></div>`).join('')
+    || '<p class="mu">Todavía no hay ninguna.</p>');
+}
+async function mandarSugerencia() {
+  const texto = borrador.texto.trim();
+  if (!texto) return alert('Escribe el mensaje.');
+  const de = cuenta(miCodigo());
+  if (!await enviarSug(`s${Date.now()}_${de}`, { de, tipo:borrador.tipo, texto, t:Date.now() })) return alert('No se ha podido enviar. Revisa la conexión y vuelve a probar.');
+  borrador = { tipo:'Sugerencia', texto:'' };
+  document.activeElement?.blur(); pintar();
+  alert('Enviado. Gracias.');
+}
+
 // ---------- Campanita: avisos pendientes de ver y número del icono ----------
 // Salen de los datos que ya tiene la app. El ✓ solo quita la notificación, y se recuerda en este móvil
 const vistos = () => { try { return JSON.parse(leer('visto-' + yo) ?? memoria['v' + yo] ?? '[]'); } catch { return []; } };
@@ -1627,6 +1663,7 @@ function notificaciones() {
       }
     }
   }
+  if (yo === SOPORTE) for (const s of sugerencias().filter(s => !s.hecho)) mete('sug:' + s.id, `${deQuien(s.de)}: ${s.tipo.toLowerCase()} sobre la app`, s.texto, s.t);
   return l.sort((a, b) => b.t - a.t);
 }
 const pendientes = () => { const v = new Set(vistos()); return notificaciones().filter(n => !v.has(n.id)); };
@@ -2127,6 +2164,9 @@ $('#vista').onclick = async e => {
     if (!t.dataset.seguro) { t.dataset.seguro = 1; t.textContent = 'Pulsa otra vez para borrar todo'; return; }
     guardar(est => { Object.assign(est, inicial(), { detalle:{}, log:[], volver:'' }); });
   }
+  if (a === 'sugenviar') return mandarSugerencia();
+  if (a === 'sughecho') ponerDato(`sugerencias/${t.dataset.id}/hecho`, Date.now());
+  if (a === 'sugborrar') { const sid = t.dataset.id; return confirmar('¿Borrar la sugerencia?', 'No se puede recuperar.', () => ponerDato('sugerencias/' + sid, null)); }
   if (a === 'actualizar') navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => {}).finally(() => location.reload());
   if (a === 'borrarlog' && gestor()) confirmar('¿Borrar el historial?', 'Se borran todos los movimientos apuntados hasta ahora. No cambia turnos, puntos ni cuadrante.', () => guardar(est => { est.log = []; }));
   if (a === 'primero') guardar(est => { est.turno = 0; est.pasadas = 0; est.volver = ''; anota(est, 'El reparto vuelve al primero'); });
@@ -2159,6 +2199,10 @@ $('#vista').oninput = e => {
   if (e.target.name === 'mes' || e.target.name === 'vermes') return;
   if (total) { total.dataset.sucio = 1; return; }
 };
+$('#vista').addEventListener('input', e => {
+  if (e.target.name === 'sugtexto') borrador.texto = e.target.value;
+  if (e.target.name === 'sugtipo') borrador.tipo = e.target.value;
+});
 // Recordar qué apartados están abiertos
 $('#vista').addEventListener('toggle', e => { const id = e.target.dataset?.sec; if (id) e.target.open ? abiertas.add(id) : abiertas.delete(id); }, true);
 
@@ -2269,5 +2313,22 @@ $('#vista').onsubmit = e => {
 };
 
 ponLetra();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+// Actualización automática: al volver a la app (y cada 30 min) busca versión nueva y, cuando la hay, se recarga sola.
+// Si hay una ventana abierta o algo a medio escribir, espera para no perderlo.
+if ('serviceWorker' in navigator) {
+  let instalada = !!navigator.serviceWorker.controller, pendiente = false;
+  const ocupado = () => !!document.querySelector('dialog[open]') || document.activeElement?.matches?.('input, textarea, select')
+    || [...document.querySelectorAll('textarea, input[type=text], input[type=number], input:not([type])')].some(e => e.offsetParent && e.value !== e.defaultValue);
+  const aplicar = () => { if (pendiente && !ocupado()) { pendiente = false; location.reload(); } };
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!instalada) return void (instalada = true); // primera instalación: no hace falta recargar
+    pendiente = true; aplicar();
+  });
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    const buscar = () => { aplicar(); reg.update().catch(() => {}); };
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) buscar(); });
+    setInterval(buscar, 30 * 60000);
+    setInterval(aplicar, 15000);
+  });
+}
 conectar().catch(err => { console.error(err); $('#modo').textContent = 'Error de conexión'; });
