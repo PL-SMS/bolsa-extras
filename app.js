@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.37';
+const VERSION = '6.38';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -1533,7 +1533,7 @@ function mesesDe(y, mesHoy, jefe, extras) {
   }).join('');
   return meses ? desplegable('anio' + y, 'card', `<b>${y}</b><span class="mu">mes a mes</span>`, meses) : '';
 }
-const TEXTO_TURNO = { V:'Vacaciones', AP:'Asuntos propios', CP:'Compensación', HF:'Formación', EX:'Examen' };
+const TEXTO_TURNO = { V:'Vacaciones', AP:'Asuntos propios', CP:'Compensación', HF:'Horas de Formación', EX:'Examen' };
 const diasMes = m => Array.from({ length:new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate() }, (_, i) => `${m}-${String(i + 1).padStart(2, '0')}`);
 // ---------- Mi cuadrante (solo lectura) y permisos ----------
 let mesMio = EN_LINEA ? new Date(new Date().getFullYear(), new Date().getMonth(), 1) : new Date(2026, 11, 1), verA = '';
@@ -1568,7 +1568,7 @@ function saldoPermisos(dias, r) {
   const y = Math.min(sa, bv - cv); cv += y; sa -= y;
   const comp = Object.keys(r.comp || {}).length;
   return { libres:[['V', 'Vacaciones', bv, cv], ['AP', 'Asuntos propios', ba, ca], ['+A', 'Antigüedad', ant, sv + sa]],
-    otros:[['HF', 'Por cursos', +r.hf || 0, n('HF')], ['CP', 'Compensados', comp, n('CP')], ['EX', 'Exámenes', null, n('EX')]],
+    otros:[['HF', 'Horas de Formación', +r.hf || 0, n('HF')], ['CP', 'Compensados', comp, n('CP')], ['EX', 'Exámenes', null, n('EX')]],
     quedan:bv + ba + ant - n('V') - n('AP') };
 }
 const sigla = c => `<s class="c-${c === '+A' ? 'ant' : c}">${c}</s>`;
@@ -1619,13 +1619,13 @@ function borradorPermiso() {
 function panelPermisos() {
   const a = personaPermisos(), anio = anioPermisos(), b = borradorPermiso(), r = b.r, dias = diasPermiso(a, anio), s = saldoPermisos(dias, r);
   const paso = (campo, n) => `<span class="paso"><button data-a="perm" data-c="${campo}" data-n="-1" aria-label="Uno menos">−</button><b>${n}</b><button data-a="perm" data-c="${campo}" data-n="1" aria-label="Uno más">+</button></span>`;
-  const linea_ = (c, t, sub, der) => `<div class="pfila">${sigla(c)}<span><b>${t}</b><small>${sub}</small></span>${der}</div>`;
+  const linea_ = (c, t, sub, der) => `<div class="pfila">${sigla(c)}<span><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</span>${der}</div>`;
   const anios = [...new Set(['2026', '2027', String(new Date().getFullYear())])].sort();
   const comp = Object.entries(r.comp);
   return `<div class="campos"><label class="campo"><span>Funcionario</span><select name="permquien">${TODOS().map(x => `<option ${x === a ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
     <label class="campo"><span>Año</span><select name="permanio">${anios.map(x => `<option ${x === anio ? 'selected' : ''}>${x}</option>`).join('')}</select></label></div>
     <div class="pcaja"><div class="pquien"><div class="galon">${divisa(a[0] === 'J', a[0] === 'O')}${a === 'J-1' ? distintivo : ''}</div><b>${a}</b></div></div>
-    <div class="pcaja"><h4 class="rot">1 · PERMISO OFICIAL</h4>${linea_('V', 'Días de vacaciones', 'Los pone el jefe', paso('v', r.v))}${linea_('AP', 'Días de asuntos propios', 'Los pone el jefe', paso('ap', r.ap))}${linea_('+A', 'Años de servicio', 'La antigüedad sale en el cuadro 2', paso('anios', r.anios))}${linea_('HF', 'Días por cursos', '40 h de cursos = 5 días', paso('hf', r.hf))}</div>
+    <div class="pcaja"><h4 class="rot">1 · PERMISO OFICIAL</h4>${linea_('V', 'Días de vacaciones', 'Los pone el jefe', paso('v', r.v))}${linea_('AP', 'Días de asuntos propios', 'Los pone el jefe', paso('ap', r.ap))}${linea_('+A', 'Años de servicio', 'La antigüedad sale en el cuadro 2', paso('anios', r.anios))}${linea_('HF', 'Horas de Formación', '', paso('hf', r.hf))}</div>
     <div class="pcaja"><h4 class="rot">2 · VACACIONES Y ASUNTOS PROPIOS</h4>${tablaSaldo(s.libres, false, true)}</div>
     <div class="pcaja"><h4 class="rot">3 · OTROS PERMISOS</h4><p class="mu">Van aparte, no restan de los de arriba</p>${tablaSaldo(s.otros, false)}
       ${comp.map(([id, x]) => `<div class="linea"><span>Día compensado · ${esc(x.m)}</span><button data-a="permquita" data-id="${esc(id)}" aria-label="Quitar">✕</button></div>`).join('')}
