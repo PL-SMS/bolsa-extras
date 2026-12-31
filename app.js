@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.32';
+const VERSION = '6.33';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -1915,10 +1915,11 @@ function panelQuitar() {
     ...t.turnos.map(x => [x, `Turno extra · ${TURNOS[x.turno]}`, x.precio]), ...t.especiales.map(x => [x, `Especial consideración · ${TURNOS[x.turno]}`, x.grat]),
     ...t.jefaturas.map(x => [x, 'Jefatura de servicio', x.importe]), ...t.prolongaciones.map(x => [x, `Prolongación ${duracion(x.min)}`, +x.importe]),
     ...t.conceptos.map(x => [x, x.texto, +x.importe])
-  ].sort((p, q) => p[0].fecha.localeCompare(q[0].fecha));
+  ].filter(([x]) => !(anuladosDe(quien)[x.k] < 0)) // en negativo: borrado del todo, ni suma ni se lista
+    .sort((p, q) => p[0].fecha.localeCompare(q[0].fecha));
   return `<div class="dos">${mesSel}<label class="campo"><span>Funcionario</span><select name="qquien">${conAlgo.map(a => `<option ${a === quien ? 'selected' : ''}>${a}</option>`).join('')}</select></label></div>`
     + (bloqueado ? '<p class="mu">Mes cerrado: reábrelo en «Visto bueno y cierre» para cambiarlo.</p>' : '')
-    + filas.map(([x, titulo, importe]) => `<div class="fila linea"><div class="${x.anulado ? 'anulado' : ''}"><b>${esc(titulo)}</b><div class="mu">${esc(dia(x.fecha))} · ${num2(importe)} €</div></div>${bloqueado ? '' : `<div class="acc">${x.k.startsWith('c_') && !x.anulado ? `<button type="button" data-a="modificar" data-quien="${quien}" data-k="${esc(x.k)}">Modificar</button>` : ''}<button type="button" data-a="${x.anulado ? 'recuperar' : 'anular'}" data-quien="${quien}" data-k="${esc(x.k)}" data-texto="${esc(`${quien} · ${titulo} · ${x.fecha.split('-').reverse().join('/')} · ${num2(importe)} €`)}" aria-label="${x.anulado ? 'Recuperar' : 'Eliminar'}">${x.anulado ? '↺ Recuperar' : '✕'}</button></div>`}</div>`).join('');
+    + filas.map(([x, titulo, importe]) => `<div class="fila linea"><div class="${x.anulado ? 'anulado' : ''}"><b>${esc(titulo)}</b><div class="mu">${esc(dia(x.fecha))} · ${num2(importe)} €</div></div>${bloqueado ? '' : `<div class="acc">${x.k.startsWith('c_') && !x.anulado ? `<button type="button" data-a="modificar" data-quien="${quien}" data-k="${esc(x.k)}">Modificar</button>` : ''}<button type="button" data-a="${x.anulado ? 'recuperar' : 'anular'}" data-quien="${quien}" data-k="${esc(x.k)}" data-texto="${esc(`${quien} · ${titulo} · ${x.fecha.split('-').reverse().join('/')} · ${num2(importe)} €`)}" aria-label="${x.anulado ? 'Recuperar' : 'Eliminar'}">${x.anulado ? '↺ Recuperar' : '✕'}</button>${x.anulado ? `<button type="button" data-a="suprimir" data-quien="${quien}" data-k="${esc(x.k)}" data-texto="${esc(`${quien} · ${titulo} · ${x.fecha.split('-').reverse().join('/')} · ${num2(importe)} €`)}" aria-label="Borrar del todo">✕</button>` : ''}</div>`}</div>`).join('');
 }
 // Si cambian los datos de quien ya había contestado, su respuesta queda pendiente de volver a avisar
 function tocado(a, mes) {
@@ -2082,6 +2083,10 @@ $('#vista').onclick = async e => {
     return alert(n > 0 ? 'Aviso enviado. Debe llegar en unos segundos.' : 'No se ha podido enviar el aviso.');
   }
   if (a === 'modificar' && gestor()) return modificarImporte(t.dataset.quien, t.dataset.k.slice(2));
+  if (a === 'suprimir' && gestor()) {
+    const { quien, k, texto } = t.dataset;
+    return confirmar('¿Borrar del todo?', `${texto}. Desaparece de la lista y no se podrá recuperar.`, () => ponerDato(`anulados/${clave(quien)}/${k}`, -Date.now()), 'Aceptar', 'rojo');
+  }
   if ((a === 'anular' || a === 'recuperar') && gestor()) {
     const { quien, k, texto } = t.dataset, quita = a === 'anular';
     const mes = (k.startsWith('c_') ? dato('conceptos')?.[clave(quien)]?.[k.slice(2)]?.fecha : k.split('_')[1])?.slice(0, 7);
