@@ -414,3 +414,30 @@ details.pm-tipo>summary::after,details.pm-tipo[open]>summary::after{content:none
 .hojas .hoja{width:62px;flex:none;text-align:center;border-radius:12px;overflow:hidden;border:1px solid #ffffff1f;background:#0b1430}
 .hoja em{display:block;font-style:normal;font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;padding:3px 0}
 .hoja b{display:block;font-size:22px;line-height:1.15;padding-top:4px}.hoja small{display:block;font-size:10.5px;color:var(--mu);padding-bottom:5px}
+/* Modificar días */
+details.mdf{margin-top:12px;border:1.5px solid var(--oro2);border-radius:20px;background:linear-gradient(160deg,#1b2f63,#0c1531);padding:0 12px}
+details.mdf>summary{display:flex;flex-direction:row;align-items:center;margin:0;padding:13px 2px}
+details.mdf>summary::after,details.mdf[open]>summary::after{content:'▾';position:static;margin-left:auto;font-size:18px}details.mdf[open]>summary::after{content:'▴'}
+details.mdf>summary small{display:block;font-size:11px;font-weight:800;letter-spacing:.16em;color:var(--oro)}details.mdf>summary b{font-size:19px}
+details.mdf[open]{padding-bottom:13px}
+.mdf-tipos{display:flex;gap:5px}.mdf-tipos button{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0 6px;background:#0f1a36;border-color:var(--linea)}
+.mdf-tipos button.on{border-color:var(--oro);background:#e9c46a1f}.mdf-tipos s{width:30px;padding:4px 0;border-radius:8px;text-decoration:none;font-size:12px;font-weight:800;text-align:center}.mdf-tipos small{font-size:9.5px;color:var(--mu);font-weight:600}
+.mdf-cal{border:1px solid var(--linea);border-radius:16px;background:#0f1a36;padding:9px 6px}
+.mdf-nav{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.mdf-nav button{width:36px;height:34px;padding:0}.mdf-nav b{display:block}.mdf-nav b::first-letter{text-transform:uppercase}
+.mdf-dias{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}.mdf-dias>small{color:var(--mu);font-weight:800}
+.mdf-dias button{padding:3px 0 4px;min-width:0;border:0;border-radius:10px;font-size:12px;font-weight:800;box-shadow:none;background:#ffffff10}
+.mdf-dias button em{display:block;font-style:normal;font-size:10px;opacity:.75;text-shadow:none;color:inherit}
+.mdf-dias button.sel{outline:3px solid #fff;outline-offset:1px;box-shadow:0 0 14px #ffffff88}
+.mdf-hay{display:flex;align-items:center;gap:12px;margin-top:9px;padding:10px 12px;border:1px solid var(--oro);border-radius:15px;background:#e9c46a14}
+.mdf-hay s,.mdf-fila s{width:36px;flex:none;padding:8px 0;text-align:center;border-radius:9px;text-decoration:none;font-weight:800;font-size:12px}
+.mdf-hay span>b{display:block}.mdf-hay span>b::first-letter{text-transform:uppercase}.mdf-hay small,.mdf-fila small{display:block;color:var(--mu);font-size:12px}
+.mdf-opc{display:flex;width:100%;gap:11px;align-items:flex-start;text-align:left;margin-top:8px;padding:12px;background:#0f1a36;border-color:var(--linea)}
+.mdf-opc i{width:18px;height:18px;flex:none;border-radius:9px;border:2px solid #5b74b8}.mdf-opc b,.mdf-opc small{display:block}.mdf-opc small{font-size:12px;color:var(--mu);font-weight:500}
+.mdf-opc.on{border-color:var(--oro);background:#e9c46a14}.mdf-opc.on i{border-color:var(--oro);background:radial-gradient(var(--oro) 45%,transparent 50%)}
+.mdf-aviso{display:flex;gap:10px;margin-top:10px;padding:11px 12px;border:1px solid #ffcf6b88;border-radius:15px;background:#ffcf6b17;font-size:13px;line-height:1.45}
+.mdf-oro{width:100%;margin-top:12px;padding:14px;border:0;color:#241a02;background:linear-gradient(180deg,#f6dc94,#c99b36)}.mdf-oro:disabled{opacity:.45}
+.mdf-fila{display:flex;align-items:center;gap:11px;margin-top:8px;padding:9px 11px;border:1px solid var(--linea);border-radius:15px;background:#0f1a36}
+.mdf-fila span{flex:1}.mdf-x{width:36px;height:36px;padding:0;color:#ff9b9b;border-color:#ff7b7b66}
+.mdf-como label{display:flex;gap:11px;align-items:flex-start;margin:8px 0;padding:12px;border:1px solid var(--linea);border-radius:15px;background:#0f1a36;cursor:pointer}
+.mdf-como label:has(input:checked){border-color:var(--oro);background:#e9c46a14}.mdf-como input{flex:none;width:18px;height:18px;margin:2px 0 0;accent-color:#e9c46a;padding:0}
+.mdf-como small{display:block;font-size:12px;color:var(--mu)}
