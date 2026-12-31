@@ -278,3 +278,7 @@ dialog textarea{width:100%;box-sizing:border-box}
 #previa>.mu{text-align:center;margin:8px 0;font-size:12.5px}
 #previa .descargas{display:flex;gap:8px}#previa .descargas button{flex:1;min-width:0;padding:13px 4px}
 .wa{flex:none;display:flex;padding:6px;color:var(--oro)}.wa svg{width:27px;height:27px;fill:none}
+header{gap:6px}.arma{font-size:10px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--mu);white-space:nowrap}
+.marca .cuerpo{font-size:19px;font-weight:800;line-height:1.12;white-space:nowrap}.marca small{display:block;font-size:11px;white-space:nowrap}header select{width:82px;flex:none}
+@media (max-width:379px){.marca{gap:7px}.marca img{width:46px;height:44px}.marca .cuerpo{font-size:16px}header select{width:74px;padding-left:8px;padding-right:4px}#rueda,#campana{padding-left:4px;padding-right:4px}}
+@media (max-width:339px){header{padding-left:10px;padding-right:10px;gap:3px}.marca{gap:5px}.marca img{width:36px;height:35px}.marca .cuerpo{font-size:13px}.arma{font-size:8.5px;letter-spacing:.08em}.marca small{font-size:10px}header select{width:66px;padding-left:6px;padding-right:2px}#rueda,#campana{padding-left:2px;padding-right:2px}}

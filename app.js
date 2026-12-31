@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '6.19';
+const VERSION = '6.20';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -374,7 +374,7 @@ const adjudicar = (id, quien, autorizado) => guardar(e => {
   const o = e.ofertas?.[id];
   if (!o || o.agente || motivo(e, quien, o, autorizado)) return false;
   const sinDescanso = descanso(e, quien, o);
-  o.agente = quien; e.pasadas = 0;
+  o.agente = quien; o.cuando = Date.now(); e.pasadas = 0;
   if (elige(e) === quien) avanzar(e);
   anota(e, `Inspector adjudica a ${quien} ${TURNOS[o.turno].toLowerCase()} del ${dia(o.fecha)}${sinDescanso ? ' (sin descanso, con autorización)' : ''}`);
 });
@@ -415,7 +415,7 @@ const elegirTurno = id => guardar(e => {
   const o = e.ofertas?.[id];
   if (e.parada || !o || o.agente || pasado(o) || elige(e) !== yo) return false;
   if (motivo(e, yo, o)) return false;
-  o.agente = yo; e.pasadas = 0; avanzar(e);
+  o.agente = yo; o.cuando = Date.now(); e.pasadas = 0; avanzar(e);
   anota(e, `${yo} coge ${TURNOS[o.turno].toLowerCase()} del ${dia(o.fecha)}`);
 });
 const elegir = async id => { const r = await elegirTurno(id); if (r?.committed) avisar?.('inspector'); };
@@ -602,7 +602,7 @@ const vistas = {
     const turno = ([id, o]) => {
       const no = !o.agente && !gestor() ? motivo(estado, yo, o) : '';
       const d = new Date(o.fecha + 'T12:00');
-      const wa = o.agente === yo ? `<a class="wa" target="_blank" rel="noopener" aria-label="Enviar por WhatsApp" href="https://wa.me/?text=${encodeURIComponent(mensajeElegido(o))}">${ICONO_WA}</a>` : '';
+      const wa = conIcono(o) ? `<a class="wa" target="_blank" rel="noopener" aria-label="Enviar por WhatsApp" href="https://wa.me/?text=${encodeURIComponent(mensajeElegido())}">${ICONO_WA}</a>` : '';
       const der = o.agente ? `${wa}<span class="pill ok">✓ ${esc(o.agente)}</span>`
         : no ? '<span class="pill">Bloqueado</span>'
         : toca === yo && !parada ? `<button class="btn2 pri" data-a="elegir" data-id="${esc(id)}">Me lo quedo</button>` : '<span class="pill">Libre</span>';
@@ -664,7 +664,7 @@ const vistas = {
     ${EN_LINEA ? `<h3>Mi cuenta</h3>${fila('Cambiar contraseña', 'Mínimo 6 caracteres', 'clave')}` : ''}
     <h3>Este móvil</h3>${EN_LINEA ? avisos : ''}${fila('Probar aviso', 'Manda una notificación a este móvil', 'probaraviso')}${fila('Tamaño de letra', 'Normal · Grande · Muy grande', 'letra', letra()[0] + ' ›')}${fila('Actualizar la app', `Versión ${VERSION}`, 'actualizar')}${fila('Instalar en el móvil', 'Cómo ponerla en la pantalla de inicio', 'instalar')}
     <h3>Ayuda</h3>${enlace(yo === 'J1' ? 'manual-jefe.pdf' : jefe ? 'manual-inspector.pdf' : 'manual-agente.pdf', 'Manual de uso', jefe ? TRATO[yo] : 'Agente')}${sec('ayuda', 'Cómo funciona', 'Turnos, puntos y avisos', lineas([
-      ['Grupo de WhatsApp', 'Al coger un turno sale un icono de WhatsApp a su lado. Púlsalo, elige el grupo y envía: el mensaje ya lleva los turnos libres y el turno que has cogido. El icono se queda hasta que pasa el turno.'],
+      ['Grupo de WhatsApp', 'Al coger un turno sale un icono de WhatsApp a su lado. Púlsalo, elige el grupo y envía: el mensaje ya lleva los turnos libres y los elegidos, con quién ha cogido cada uno. El icono desaparece cuando el siguiente elige.'],
       ['Quién elige', 'Primero quien tiene más puntos. A igualdad, el número de agente más bajo. Quien tiene 0 puntos no entra en el turno: se salta solo.'],
       ['Cuando te toca', 'Pulsa «Me lo quedo» y Aceptar, o «Renuncio esta vez» para que pase al siguiente. Tienes 24 horas para elegir. Si no contestas, a las 24 horas pasa solo al siguiente, sea la hora y el día que sea. Si la elección se para, el reloj se detiene y sigue donde estaba al reanudar. Si la elección está parada, nadie puede elegir hasta que se reanude.'],
       ['Turno bloqueado', 'No se puede coger si estás ausente, si ya trabajas ese turno si ya doblas ese día o si no hay descanso (noche seguida de mañana). Mañana y noche del mismo día sí se puede, si no sales de noche esa mañana. El descanso solo lo puede saltar el inspector con autorización del jefe.'],
@@ -731,13 +731,16 @@ const HORAS_WA = { TM:'06-14', TT:'14-22', TN:'22-06' };
 const fechaWa = f => `${['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'][new Date(f + 'T12:00').getDay()]} ${f.slice(8)}/${f.slice(5, 7)}`;
 const lineaWa = o => `▫️ ${fechaWa(o.fecha)} · *${o.turno}* (${HORAS_WA[o.turno]} h)`;
 
-// Mensaje del icono de WhatsApp de mi turno: los libres arriba y el turno que he cogido abajo
-function mensajeElegido(o) {
+// Mensaje del icono de WhatsApp: todos los turnos libres y todos los cogidos, con quién
+function mensajeElegido() {
   const orden = Object.keys(TURNOS);
-  const lista = libres().map(([, l]) => l).sort((p, q) => p.fecha.localeCompare(q.fecha) || orden.indexOf(p.turno) - orden.indexOf(q.turno));
-  const arriba = lista.length ? `🚔 *SERVICIOS EXTRAORDINARIOS LIBRES*\n\n${lista.map(lineaWa).join('\n')}` : '🚔 *SERVICIOS EXTRAORDINARIOS*\n\nNo quedan turnos libres.';
-  return `${arriba}\n\n✅ *TURNO ELEGIDO*\n${lineaWa(o)}: *${o.agente}*`;
+  const todos = vigentes().map(([, o]) => o).sort((p, q) => p.fecha.localeCompare(q.fecha) || orden.indexOf(p.turno) - orden.indexOf(q.turno));
+  const sinCoger = todos.filter(o => !o.agente), cogidos = todos.filter(o => o.agente);
+  const arriba = sinCoger.length ? `🚔 *SERVICIOS EXTRAORDINARIOS LIBRES*\n\n${sinCoger.map(lineaWa).join('\n')}` : '🚔 *SERVICIOS EXTRAORDINARIOS*\n\nNo quedan turnos libres.';
+  return `${arriba}\n\n✅ *TURNOS ELEGIDOS*\n\n${cogidos.map(o => `${lineaWa(o)}: *${o.agente}*`).join('\n')}`;
 }
+// El icono sale en mi turno hasta que otro elige después de mí
+const conIcono = o => o.agente === yo && o.cuando > 0 && !lista().some(([, x]) => x.agente && x.agente !== yo && x.cuando > o.cuando);
 
 // Mensaje de WhatsApp: cada uno coge el turno en la app y después se apunta en el grupo
 function mensajeLibres() {
