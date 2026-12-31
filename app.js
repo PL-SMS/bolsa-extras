@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '6.20';
+const VERSION = '6.21';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -579,7 +579,7 @@ const vistas = {
       : toca === yo ? ['ok', 'Te toca elegir', `${libres().length} libres${plazo() ? ` · plazo ${plazo()}` : ''}`]
       : toca ? ['ok', `Ahora elige ${toca}`, `Reparto en marcha · ${libres().length} ${libres().length === 1 ? 'turno libre' : 'turnos libres'}`] : ['gris', 'Reparto cerrado', 'No hay turnos por elegir'];
     const avisos = postits((estado.avisos || []).filter(n => jefe || !n.para || n.para === yo), '', true);
-    return `<div class="box"><div class="hero"><img src="escudo.png" width="62" height="59" alt=""><div><h2>Hola, ${jefe ? TRATO[yo] : yo}</h2><small>${esc(fecha)}</small></div></div><div class="cita">«${FRASES[new Date().getDate() - 1]}»</div></div>
+    return `<div class="box"><div class="hero">${divisaDe(yo)}<div><h2>Hola, ${jefe ? TRATO[yo] : yo}</h2><small>${esc(fecha)}</small></div></div><div class="cita">«${FRASES[new Date().getDate() - 1]}»</div></div>
       ${jefe ? '' : misCitaciones() + semana()}
       <div class="box ${toca === yo && !parada ? 'tuyo' : ''}"><div class="r"><div class="t grande_"><b><span class="luz ${cabeza[0]}"></span>${cabeza[1]}</b><small>${cabeza[2]}</small></div><button class="btn2 pri" data-a="ir" data-v="${jefe ? 'gestion' : 'turnos'}">${jefe ? 'Gestionar' : toca === yo && !parada ? 'Elegir' : 'Ver turnos'}</button></div></div>
       <div class="g2">${tarjetas}</div>${extra}
@@ -647,10 +647,6 @@ const vistas = {
     <div class="leyenda">${ley('M','Mañana')}${ley('T','Tarde')}${ley('N','Noche')}<i><s class="c-MT">M/T</s>Intermedio (oficiales)</i>${ley('V','Vacaciones')}${ley('AP','Asuntos propios')}${ley('CP','Compensación')}${ley('HF','Formación')}${ley('EX','Examen')}${ley('OF','Oficial')}${gestor() && !EN_LINEA ? ley('BJ','Baja') + ley('HOS','Hospital') : ley('ND','No disponible')}<i><s class="celda extra" style="height:22px;width:26px;color:var(--rojo)!important">N</s>Turno extra</i></div>`;
   },
   ajustes() {
-    // Divisa de la Policía Local CV (inspector: dos barras; agente: solo escudo), con el escudo de San Miguel
-    const divisa = insp => `<svg class="divisa" viewBox="0 0 115 67" role="img" aria-label="Divisa de ${insp ? 'inspector' : 'agente'}"><rect x="2" y="2" width="111" height="63" fill="#262c55" stroke="#ffe01b" stroke-width="4"/>${insp ? '<path fill="#ffe01b" d="M8 6h8v55H8zM19 6h8v55h-8z"/>' : ''}<image href="escudo.png" x="${insp ? 58 : 31.5}" y="8" width="52" height="51"/></svg>`;
-    // Distintivo de jefatura (lo lleva J-1)
-    const distintivo = `<svg class="jefatura" viewBox="0 -2 90 40" role="img" aria-label="Distintivo de jefatura"><path fill="#0b0f33" d="M1 9H33L45-1 57 9H89V29H57L45 37 33 29H1z"/><rect x="5" y="13" width="80" height="12" fill="#0b0f33" stroke="#ffe01b" stroke-width="2.4"/><path fill="#0b0f33" stroke="#ffe01b" stroke-width="2.6" d="M45 4 60 19 45 34 30 19z"/><path fill="#ffe01b" d="M45 11 53 19 45 27 37 19z"/></svg>`;
     const fila = (t, sub, accion, der = '›') => `<button class="card fila ajuste" data-a="${accion}"><span><b>${t}</b><span class="mu">${sub}</span></span><span class="mu">${der}</span></button>`;
     const sec = (id, t, sub, html) => `<details class="card" data-sec="${id}" ${abiertas.has(id) ? 'open' : ''}><summary><b>${t}</b><span class="mu">${sub}</span></summary>${html}</details>`;
     const lineas = l => l.map(([t, x]) => `<div class="linea"><b>${t}</b><div class="mu">${x}</div></div>`).join('');
@@ -730,6 +726,13 @@ const ICONO_WA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="curren
 const HORAS_WA = { TM:'06-14', TT:'14-22', TN:'22-06' };
 const fechaWa = f => `${['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'][new Date(f + 'T12:00').getDay()]} ${f.slice(8)}/${f.slice(5, 7)}`;
 const lineaWa = o => `▫️ ${fechaWa(o.fecha)} · *${o.turno}* (${HORAS_WA[o.turno]} h)`;
+
+// Divisa de la Policía Local CV (inspector: dos barras; agente: solo escudo), con el escudo de San Miguel
+const divisa = insp => `<svg class="divisa" viewBox="0 0 115 67" role="img" aria-label="Divisa de ${insp ? 'inspector' : 'agente'}"><rect x="2" y="2" width="111" height="63" fill="#262c55" stroke="#ffe01b" stroke-width="4"/>${insp ? '<path fill="#ffe01b" d="M8 6h8v55H8zM19 6h8v55h-8z"/>' : ''}<image href="escudo.png" x="${insp ? 58 : 31.5}" y="8" width="52" height="51"/></svg>`;
+// Distintivo de jefatura (lo lleva J-1)
+const distintivo = `<svg class="jefatura" viewBox="0 -2 90 40" role="img" aria-label="Distintivo de jefatura"><path fill="#0b0f33" d="M1 9H33L45-1 57 9H89V29H57L45 37 33 29H1z"/><rect x="5" y="13" width="80" height="12" fill="#0b0f33" stroke="#ffe01b" stroke-width="2.4"/><path fill="#0b0f33" stroke="#ffe01b" stroke-width="2.6" d="M45 4 60 19 45 34 30 19z"/><path fill="#ffe01b" d="M45 11 53 19 45 27 37 19z"/></svg>`;
+// Saludo de Inicio: la divisa de cada uno (el inspector jefe, además, su distintivo)
+const divisaDe = u => `<div class="galon">${divisa(u === 'INSPECTOR' || u === 'J1')}${u === 'J1' ? distintivo : ''}</div>`;
 
 // Mensaje del icono de WhatsApp: todos los turnos libres y todos los cogidos, con quién
 function mensajeElegido() {
