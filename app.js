@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.42';
+const VERSION = '6.43';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -728,10 +728,15 @@ const vistas = {
     <p class="mu">Se abren en Google Drive, con los permisos de tu cuenta.</p>`;
   },
   clasif() {
-    const orden = ordenar(estado.puntos, estado.detalle), max = Math.max(...orden.map(a => estado.puntos[a]), 1);
-    const podio = [1, 0, 2].map(i => `<div class="p${i + 1}${orden[i] === yo ? ' yo' : ''}"><em>${i + 1}</em><b>${orden[i]}</b><span>${num2(estado.puntos[orden[i]])}</span></div>`).join('');
-    const resto = orden.slice(3).map((a, i) => `<div class="r ${a === yo ? 'mio' : ''}"><span class="n">${i + 4}</span><div class="t"><b>${a}${a === yo ? ' · tú' : ''}</b><div class="barrap"><i style="width:${estado.puntos[a] / max * 100}%"></i></div></div><b class="pts">${num2(estado.puntos[a])}</b></div>`).join('');
-    return `<h6>CLASIFICACIÓN DE LA BOLSA</h6><div class="podio">${podio}</div>${caja(resto)}${gestor() || oficial() ? '' : miHistorial()}`;
+    const orden = ordenar(estado.puntos, estado.detalle), P = estado.puntos, max = Math.max(...orden.map(a => P[a]), 1), mesP = mesPorDefecto(), i = orden.indexOf(yo);
+    const libres_ = orden.filter(a => !sinPuntos(estado, a)), q = elige(estado), sig = libres_[(libres_.indexOf(q) + 1) % libres_.length];
+    const [rot, clase] = estado.parada ? ['ELECCIÓN PARADA · LE TOCA', 'parada'] : abierta() ? ['ELIGE AHORA', 'viva'] : ['PRÓXIMO EN ELEGIR', ''];
+    const podio = [1, 0, 2].map(n => `<div class="p${n + 1}${orden[n] === yo ? ' yo' : ''}"><em>${n + 1}</em><b>${orden[n]}</b><span>${num2(P[orden[n]])}</span></div>`).join('');
+    const resto = orden.slice(3).map((a, n) => `<div class="r ${a === yo ? 'mio' : ''}"><span class="n">${n + 4}</span><div class="t"><b>${a}${a === yo ? ' · tú' : ''}</b><div class="barrap"><i style="width:${P[a] / max * 100}%"></i></div></div><b class="pts">${num2(P[a])}</b></div>`).join('');
+    return `<div class="cl"><div class="cl-cab"><img src="escudo.png" alt=""><small>CLASIFICACIÓN DE LA BOLSA</small><b>${nombreMes(mesP)}</b><span>${periodo(mesP)}</span></div>
+      <div class="cl-turno"><div class="ahora ${clase}"><small>${rot}</small><b>${q}</b></div><i>›</i><div><small>DESPUÉS</small><b>${sig}</b></div></div>
+      ${i < 0 ? '' : `<div class="cl-yo"><div><small>TU PUESTO</small><b>${i + 1}º</b></div><div><small>TUS PUNTOS</small><b>${num2(P[yo])}</b></div></div>`}
+      <div class="podio">${podio}</div>${caja(resto)}${i < 0 ? '' : miEvolucion() + miHistorial()}</div>`;
   },
   cuadrante() {
     const n = new Date(mes.getFullYear(), mes.getMonth() + 1, 0).getDate();
@@ -1058,10 +1063,17 @@ function seccionFinales() {
     ${ver ? `<label class="campo ancho"><span>Mes</span><select name="vermes">${opcionesMes(guardados, ver)}</select><span>${periodo(ver)}</span></label>
       ${ordenMes(estado.historico[ver]).map((a, i) => `<div class="linea fila"><span><span class="pos">${i + 1}</span><b>${a}</b></span><b>${num2(estado.historico[ver][a])}</b></div>`).join('')}` : '<p class="mu">Todavía no hay meses guardados.</p>'}</details>`;
 }
+// Evolución e historial: cada agente ve solo lo suyo
+const misMeses = () => mesesGuardados().filter(k => estado.historico[k][yo] !== undefined);
+function miEvolucion() {
+  const l = misMeses().slice(0, 6).reverse();
+  return `<h6>MI EVOLUCIÓN <span>solo la ves tú</span></h6><div class="cl-evo">${l.map((k, n) => { const v = estado.historico[k][yo];
+    return `<div class="${n === l.length - 1 ? 'ult' : ''}"><b>${num2(v)}</b><i style="height:${Math.max(v * 9, 3)}px"></i><small>${nombreMes(k).slice(0, 3)}</small></div>`; }).join('') || '<p class="mu">Aparecerá cuando se guarde el primer mes.</p>'}</div>`;
+}
 function miHistorial() {
-  const filas = mesesGuardados().filter(k => estado.historico[k][yo] !== undefined).map(k =>
-    fila('clk', nombreMes(k), `${periodo(k)} · ${ordenMes(estado.historico[k]).indexOf(yo) + 1}º de la bolsa`, `<b class="pts">${num2(estado.historico[k][yo])}</b>`)).join('');
-  return `<h6>MI HISTORIAL</h6>${caja(filas || '<div class="r"><p class="mu">Todavía no hay meses guardados.</p></div>')}`;
+  const filas = misMeses().map(k => { const puesto = ordenMes(estado.historico[k]).indexOf(yo) + 1;
+    return `<div class="cl-mes"><em class="m${puesto <= 3 ? puesto : 0}">${puesto}º</em><span><b>${nombreMes(k)}</b><small>${periodo(k)}</small></span><strong>${num2(estado.historico[k][yo])}</strong></div>`; }).join('');
+  return `<h6>MI HISTORIAL DE PUNTOS</h6><div class="cl-hist">${filas || '<p class="mu">Todavía no hay meses guardados.</p>'}</div>`;
 }
 
 // Puntos escritos directamente, sin desglose. Solo cambia los agentes cuyo total se ha modificado
