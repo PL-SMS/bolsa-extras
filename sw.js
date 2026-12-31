@@ -1,4 +1,4 @@
-const CACHE = 'bolsa-v6.27';
+const CACHE = 'bolsa-v6.28';
 const FICHEROS = ['./','index.html','styles.css','app.js','importar.js','informes.js','config.js','manifest.webmanifest','icon-192.png','icon-512.png','escudo.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHEROS.map(f => new Request(f, { cache:'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('bolsa-') && x !== CACHE).map(x => caches.delete(x)))).then(() => clients.claim())));
@@ -23,6 +23,13 @@ async function queAviso() {
   if (prueba && Date.now() - prueba < 12e4) { await anota('./prueba', 0); return ['Aviso de prueba', 'Los avisos llegan bien a este móvil.', 'prueba']; }
   const [rol, parada] = await Promise.all([apunte('./rol'), apunte('./parada')]);
   const av = await fetch(AVISO, { cache:'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null) || {};
+  // Recordatorio del turno extra de mañana (la marca va por móvil, sin nombres)
+  const rec = av.recordatorio?.[await movil()];
+  if (rec && rec.t > Number(await apunte('./recordatorioVisto')) && Date.now() - rec.t < 432e5) {
+    await anota('./recordatorioVisto', rec.t);
+    const tramos = { M:'de mañana (06:00 a 14:00)', T:'de tarde (14:00 a 22:00)', N:'de noche (22:00 a 06:00)' };
+    return ['Mañana tienes turno extra', 'Recuerda: turno ' + [...rec.x].map(l => tramos[l]).filter(Boolean).join(' y ') + '.', 'recordatorio'];
+  }
   if (rol === 'inspector' || rol === 'j1') {
     if (av.error && av.error > Number(await apunte('./errorVisto')) && Date.now() - av.error < 432e5) {
       await anota('./errorVisto', av.error);

@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.27';
+const VERSION = '6.28';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -260,7 +260,7 @@ async function conectar() {
     const soltar_ = () => {
       dejarMotivos?.(); dejarMotivos = null; motivos = {};
       dejarExtra.forEach(f => f()); dejarExtra = [];
-      Object.assign(extra, { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{}, solicitudes:{} });
+      Object.assign(extra, { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{}, solicitudes:{}, leidosListo:false });
     };
     // Lo que se puede leer depende de quién entra; un oficial gana y pierde permisos según sus días de mando
     const suscribir = () => {
@@ -271,7 +271,7 @@ async function conectar() {
       if (jefe) dejarMotivos = db.onValue(db.ref(base_, 'privado/motivos'), s => { motivos = s.val() || {}; if (estado) pintar(); }, () => {});
       const oir = (ruta, poner) => dejarExtra.push(db.onValue(db.ref(base_, ruta), s => { poner(s.val()); if (estado) pintar(); }, () => {}));
       oir('tarifas', v => extra.tarifas = v);
-      oir('leidos', v => extra.leidos = v || {});
+      oir('leidos', v => { extra.leidos = v || {}; extra.leidosListo = true; });
       if (jefe) {
         oir('privado/precios', v => extra.precios = v);
         oir('conceptos', v => extra.conceptos = v || {});
@@ -295,6 +295,7 @@ async function conectar() {
     // Empieza o termina el mando sin cerrar la app
     const revisarMando = () => { if (usuarioN && accidental() !== conAcc) { suscribir(); if (estado) pintar(); } };
     setInterval(revisarMando, 30000);
+    setInterval(felicitar, 15000); // por si la app está abierta al dar las doce
     // Un oficial sin mando solo puede escribir los post-it, no el resto
     avisosDirectos = cambio => db.runTransaction(db.ref(base_, 'bolsa/avisos'), v => JSON.parse(JSON.stringify(cambio(Object.values(v || {}))))).catch(fallo);
     au.onAuthStateChanged(auth, async user => {
@@ -1462,7 +1463,29 @@ const consumido = e => e.parada && e.desde ? Math.max(0, e.parada - e.desde) : 0
 const textoHoras = ms => { const min = Math.round(ms / 6e4); return `${Math.floor(min / 60)} h ${min % 60} min`; };
 const plazo = () => estado.desde ? new Date(estado.desde + 864e5).toLocaleString('es-ES', { weekday:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }) : '';
 
+// Felicitación de Año Nuevo: una sola vez a cada usuario, del 1 al 6 de enero de 2027
+function felicitar() {
+  const hoy = iso(new Date());
+  if (!estado || document.hidden || hoy < '2027-01-01' || hoy > '2027-01-06' || $('#felicita')) return;
+  if (document.body.classList.contains('sin-sesion') || (EN_LINEA && !extra.leidosListo)) return;
+  const marca = 'anio2027-' + clave(yo);
+  if (leer(marca) || dato('leidos')?.anio2027?.[clave(yo)]) return;
+  const d = document.createElement('dialog');
+  d.id = 'felicita';
+  d.innerHTML = `<div class="fuegos" aria-hidden="true">✦ ✧ ✦</div><div class="anio">2027</div><h2>¡Feliz Año Nuevo, Familia!</h2><hr>
+    <small>Nuestro propósito policial</small>
+    <p>Cuidarnos entre nosotros, cubrirnos las espaldas y servir a San Miguel de Salinas con la misma ilusión el último turno que el primero. Que todos volvamos a casa al terminar cada servicio.</p>
+    <button type="button" class="pri">¡A por el 2027!</button>`;
+  document.body.append(d);
+  d.querySelector('button').onclick = () => d.close();
+  d.onclose = () => d.remove();
+  d.showModal();
+  // Se anota al mostrarla, en el móvil y en la base: no vuelve a salir aunque se cambie de móvil
+  escribir(marca, '1');
+  ponerDato(`leidos/anio2027/${clave(yo)}`, Date.now());
+}
 function pintar() {
+  setTimeout(felicitar, 600);
   if (!estado) return;
   porMes.clear();
   // El móvil del inspector apunta si está parada, para saber qué aviso mostrar

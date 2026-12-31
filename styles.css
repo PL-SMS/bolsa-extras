@@ -322,3 +322,12 @@ details.quien>summary::before{content:none}details.quien>summary{text-align:left
 .calm .dias button.dado{border-color:var(--oro);color:var(--oro);opacity:1}
 .calm .dias button:disabled:not(.dado){opacity:.35}
 #solicitud{display:flex;flex-wrap:wrap;gap:8px}.estado.no{color:#ff6b7f}
+
+#felicita{margin:auto;width:min(360px,calc(100% - 32px));border:1px solid var(--oro2);border-radius:20px;text-align:center;padding:24px 20px}
+#felicita .fuegos{color:var(--oro);font-size:22px;letter-spacing:22px;text-indent:22px}
+#felicita .anio{color:var(--oro);font-size:38px;font-weight:700;line-height:1.2}
+#felicita h2{margin:8px 0 0;font-size:22px}
+#felicita hr{width:60px;height:2px;border:0;background:var(--oro2);margin:14px auto}
+#felicita small{color:var(--mu)}
+#felicita p{line-height:1.6;margin:8px 0 18px}
+#felicita button{width:100%}
