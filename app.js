@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.29';
+const VERSION = '6.30';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -636,7 +636,7 @@ const vistas = {
       tarjetas = tarjeta('cal', k.c === 'L' ? 'Libre' : (CODIGOS[k.c] || 'No disponible') + (k.c2 ? ' y ' + CODIGOS[k.c2].toLowerCase() : ''), 'Tu turno de hoy', 'cuadrante')
         + tarjeta('star', hechosDe(yo, mesHoy).length, 'Extras este mes', 'turnos')
         + tarjeta('chk', ant?.ok === true ? '✓ Hecho' : ant?.ok === false ? 'Error' : 'Día 5', 'Visto bueno', 'turnos')
-        + tarjeta('list', hechosDe(yo, hoy.slice(0, 4)).length, `Extras en ${hoy.slice(0, 4)}`, 'turnos');
+        + tarjeta('list', hechosDe(yo, hoy.slice(0, 4)).length + extrasHistoricos(yo).filter(t => t.fecha.startsWith(hoy.slice(0, 4))).length, `Extras en ${hoy.slice(0, 4)}`, 'turnos');
       // El próximo extra que consta en el cuadrante y aún no ha terminado
       const sig = misExtras(yo).filter(t => !acabado(t.fecha, t.turno, true)).sort((x, y) => x.fecha.localeCompare(y.fecha) || POS[x.turno] - POS[y.turno])[0];
       const d = sig && new Date(sig.fecha + 'T12:00');
@@ -1082,7 +1082,16 @@ function acabado(fecha, turno, extra) {
 }
 // Realizado = turno terminado y en rojo en el cuadrante, que se lee del Drive oficial
 const enCuadrante = (a, fecha, turno) => (estado.cambios?.[a + '_' + fecha]?.x || '').includes(turno[1]);
-const hechosDe = (a, prefijo) => Object.entries(estado.cambios || {}).filter(([k]) => k.startsWith(a + '_' + prefijo))
+// Enero a noviembre de 2026 sale del histórico y solo entra en los cálculos al sacar un informe o su resumen:
+// así no genera visto bueno, cierres ni avisos de meses ya cobrados
+let conHist = false;
+const conHistorico = fn => { const antes = conHist; conHist = true; try { return fn(); } finally { conHist = antes; } };
+const celda_ = (a, f) => enHistorico(f) ? (conHist ? dato('hist2026')?.[a + '_' + f] : undefined) : estado.cambios?.[a + '_' + f];
+function celdasDe(a, prefijo) {
+  const de = (o, antiguo) => Object.entries(o || {}).filter(([k]) => k.startsWith(a + '_' + prefijo) && enHistorico(k.slice(a.length + 1)) === antiguo);
+  return [...de(estado.cambios, false), ...(conHist ? de(dato('hist2026'), true) : [])];
+}
+const hechosDe = (a, prefijo) => celdasDe(a, prefijo)
   .flatMap(([k, m]) => { const fecha = k.slice(a.length + 1); return [...(m.x || '')].reverse().map(l => ({ fecha, turno:'T' + l })).filter(t => acabado(fecha, t.turno, true)); })
   .sort((x, y) => y.fecha.localeCompare(x.fecha));
 // Turnos elegidos en la app, ya pasados, que el cuadrante no tiene: no se cuentan y se avisa
@@ -1115,6 +1124,8 @@ async function entregar(nombre, datos, tipo) {
 // ---------- Importes ----------
 // Los precios por turno los escribe el inspector en la app, no están en el código
 const FESTIVOS = '2026-12-06 2026-12-08 2026-12-25 2027-01-01 2027-01-06 2027-03-19 2027-03-26 2027-03-29 2027-05-01 2027-09-28 2027-09-29 2027-10-09 2027-10-12 2027-11-01 2027-12-06 2027-12-08 2027-12-25 2028-01-01';
+// San Miguel de Salinas, enero a noviembre de 2026 (nacionales, autonómicos y locales del 28 y 29 de septiembre)
+const FESTIVOS_2026 = '2026-01-01 2026-01-06 2026-03-19 2026-04-03 2026-04-06 2026-05-01 2026-06-24 2026-08-15 2026-09-28 2026-09-29 2026-10-09 2026-10-12';
 const CATEGORIAS = { A:'Agente', O:'Oficial', J:'Inspector' };
 // Reglamento de servicios extraordinarios, arts. 6 y 7. La jefatura de servicio se abona por cada noche ordinaria, solo a los agentes (criterio del jefe). Todos se pueden cambiar en Precios
 const IMPORTES = {
@@ -1128,13 +1139,14 @@ const importeDe = k => +(dato('tarifas')?.otros?.[k] ?? IMPORTES[k][1]);
 const precioDe = a => a[0] === 'A' ? dato('tarifas')?.A : dato('precios')?.[a[0]];
 const TIPOS = ['Diurno laboral', 'Festivo / noct. lab.', 'Nocturno festivo'];
 const listaFestivos = () => dato('tarifas')?.festivos || FESTIVOS;
-const festivo = f => !(new Date(f + 'T12:00').getDay() % 6) || listaFestivos().includes(f);
+const esFiesta = f => listaFestivos().includes(f) || FESTIVOS_2026.includes(f);
+const festivo = f => !(new Date(f + 'T12:00').getDay() % 6) || esFiesta(f);
 function tipoDia(t) {
   if (t.turno !== 'TN') return festivo(t.fecha) ? 1 : 0;
   // Acuerdo, art. 14.3: desde las 22 h del viernes hasta el lunes, y desde la víspera de un festivo
   const d = new Date(t.fecha + 'T12:00'), viernes = d.getDay() === 5;
   d.setDate(d.getDate() + 1);
-  return viernes || festivo(t.fecha) || listaFestivos().includes(iso(d)) ? 2 : 1;
+  return viernes || festivo(t.fecha) || esFiesta(iso(d)) ? 2 : 1;
 }
 const gratificacion = t => esEspecial(t) ? importeDe(t.turno === 'TN' && ['12-24', '12-31'].includes(t.fecha.slice(5)) ? 'n2431' : 'esp') : 0;
 function valorar(t, a) {
@@ -1142,7 +1154,7 @@ function valorar(t, a) {
   return { i, hora:+(p?.h?.[i] ?? 0), precio:+(p?.t?.[i] ?? 0) };
 }
 // Turnos ordinarios ya terminados, según el cuadrante del Drive
-const ordinariosDe = (a, prefijo) => Object.entries(estado.cambios || {}).filter(([k]) => k.startsWith(a + '_' + prefijo))
+const ordinariosDe = (a, prefijo) => celdasDe(a, prefijo)
   .flatMap(([k, m]) => {
     const fecha = k.slice(a.length + 1), letras = [m.c, m.c2].map(c => c === 'MT' || c === 'OF' ? 'M' : c).filter(c => ['M', 'T', 'N'].includes(c));
     return [...new Set(letras)].map(l => ({ fecha, turno:'T' + l })).filter(t => acabado(t.fecha, t.turno));
@@ -1160,8 +1172,9 @@ const duracion = m => [m >= 60 ? `${Math.floor(m / 60)} h` : '', m % 60 ? `${m %
 
 // ---------- Prolongación del colegio, automática ----------
 // Calendario del CEIP Gloria Fuertes. Al empezar otro curso hay que cambiarlo aquí y en el script (cuadrante-bolsa.gs)
-const COLE_DESDE = '2026-12-01', COLE_HASTA = '2027-06-18';
-const NO_LECTIVOS = [['2026-12-07', '2026-12-08'], ['2026-12-22', '2027-01-06'], ['2027-02-19'], ['2027-03-19'], ['2027-03-25', '2027-04-05'], ['2027-05-03']];
+const JEF_DESDE = '2026-06-01';
+const COLE_DESDE = '2026-09-09', COLE_HASTA = '2027-06-18';
+const NO_LECTIVOS = [['2026-09-28', '2026-09-29'], ['2026-10-09'], ['2026-10-12'], ['2026-12-07', '2026-12-08'], ['2026-12-22', '2027-01-06'], ['2027-02-19'], ['2027-03-19'], ['2027-03-25', '2027-04-05'], ['2027-05-03']];
 const lectivo = f => f >= COLE_DESDE && f <= COLE_HASTA && new Date(f + 'T12:00').getDay() % 6 !== 0
   && !listaFestivos().includes(f) && !NO_LECTIVOS.some(([de, a = de]) => f >= de && f <= a);
 const manana = k => !!k && (k.c === 'M' || k.c2 === 'M');
@@ -1170,7 +1183,7 @@ const SIN_COLE = ['A-12','A-15']; // no firmaron el convenio: se van a su hora y
 // si hay más extras que huecos no se pone sola y la añade el inspector
 function haceCole(a, fecha) {
   if (a[0] !== 'A' || SIN_COLE.includes(a) || !lectivo(fecha)) return false;
-  const de = x => estado.cambios?.[x + '_' + fecha];
+  const de = x => celda_(x, fecha);
   if (manana(de(a))) return acabado(fecha, 'TM');
   if (!(de(a)?.x || '').includes('M') || !acabado(fecha, 'TM', true)) return false;
   const huecos = 2 - AGENTES.filter(x => manana(de(x))).length;
@@ -1179,7 +1192,7 @@ function haceCole(a, fecha) {
 function coleDe(a, prefijo, puestos) {
   const hora = horaDe(a, 0);
   if (!hora) return [];
-  return Object.keys(estado.cambios || {}).filter(k => k.startsWith(a + '_' + prefijo)).map(k => k.slice(a.length + 1))
+  return celdasDe(a, prefijo).map(([k]) => k.slice(a.length + 1))
     .filter(f => haceCole(a, f) && !puestos.some(c => c.fecha === f && c.texto === NOMBRE_COLE))
     .map(fecha => ({ k:'p_' + fecha, fecha, texto:NOMBRE_COLE, importe:redondo(hora, 30), min:30, tipo:0, hora }));
 }
@@ -1196,7 +1209,7 @@ function ingresos(a, prefijo) {
     .map(t => ({ ...t, k:`e_${t.fecha}_${t.turno}`, grat:gratificacion(t) })).sort((x, y) => x.fecha.localeCompare(y.fecha) || POS[x.turno] - POS[y.turno]);
   // Jefatura (solo agentes): cada noche del cuadrante, más las que añada el inspector en otra fecha
   const agente = a[0] === 'A';
-  const noches = ordinarios.filter(t => agente && t.turno === 'TN').map(t => ({ k:'j_' + t.fecha, fecha:t.fecha, turno:'Noche', importe:importeDe('jef') }));
+  const noches = ordinarios.filter(t => agente && t.turno === 'TN' && t.fecha >= JEF_DESDE).map(t => ({ k:'j_' + t.fecha, fecha:t.fecha, turno:'Noche', importe:importeDe('jef') }));
   const esJef = c => c.texto === IMPORTES.jef[2];
   const puestos = Object.entries(dato('conceptos')?.[clave(a)] || {}).filter(([, c]) => c.fecha.startsWith(prefijo))
     .map(([id, c]) => ({ ...c, id, k:'c_' + id })).sort((x, y) => x.fecha.localeCompare(y.fecha));
@@ -1266,7 +1279,7 @@ function modelo(prefijo, titulo, firma = 'El Inspector Jefe', solo) {
     partes.push({ total:['TOTAL BRUTO', g.total] });
   }
   const hayEsp = gente.some(g => g.especiales.length);
-  const pie = `${jefe ? 'Documento interno' : 'Resumen personal orientativo, sin valor de certificado'} · Importes brutos${hayEsp ? ' · * Especial consideración' : ''} · Generado el ${new Date().toLocaleString('es-ES', { day:'numeric', month:'numeric', year:'numeric', hour:'2-digit', minute:'2-digit' })}`;
+  const pie = `${jefe ? 'Documento interno' : 'Resumen personal orientativo, sin valor de certificado'} · Importes brutos${prefijo < '2026-12' ? ' · Enero a noviembre de 2026 calculado del cuadrante: sin juicios ni otros conceptos' : ''}${hayEsp ? ' · * Especial consideración' : ''} · Generado el ${new Date().toLocaleString('es-ES', { day:'numeric', month:'numeric', year:'numeric', hour:'2-digit', minute:'2-digit' })}`;
   return { partes, pie, vacio:!gente.length, gente };
 }
 // El informe general lo firma el Inspector Jefe o, si no está, el Jefe Accidental: se elige al sacarlo
@@ -1279,7 +1292,7 @@ function informe(formato, prefijo, firma, solo) {
   const u = solo || (gestor() ? '' : yo);
   if (!dato('tarifas')?.A || (u ? u[0] !== 'A' && !precioDe(u) : !dato('precios'))) return alert('Todavía no están puestos los precios. Se ponen en Gestión › Precios.');
   const titulo = prefijo.length === 4 ? `Año ${prefijo}` : nomMes(prefijo);
-  const m = modelo(prefijo, titulo, firma, solo);
+  const m = conHistorico(() => modelo(prefijo, titulo, firma, solo));
   if (m.vacio) return alert('No hay nada que cobrar en ese periodo.');
   if (!u && !firma) return pedirFirma(formato, prefijo);
   vistaPrevia(m, titulo, `Extras ${u || 'todos'} ${prefijo}`, formato);
@@ -1465,38 +1478,21 @@ function mesesDe(y, mesHoy, jefe, extras) {
   const meses = [...Array(12)].map((_, i) => `${y}-${String(i + 1).padStart(2, '0')}`).filter(m => m < mesHoy).reverse().map(m => {
     const l = extras.filter(t => t.fecha.startsWith(m)).sort((x, y) => y.fecha.localeCompare(x.fecha));
     const antiguo = enHistorico(m + '-01');
-    const datos = antiguo ? [] : gente.map(a => datosDe(a, m));
-    const otros = datos.flatMap(g => [...g.prolongaciones, ...g.conceptos.filter(esJuicio)].map(c => ({ ...c, a:g.a }))).sort((x, y) => x.fecha.localeCompare(y.fecha));
+    const datos = conHistorico(() => gente.map(a => datosDe(a, m)));
+    const nJef = datos.reduce((n, g) => n + g.jefaturas.length, 0), nProl = datos.reduce((n, g) => n + g.prolongaciones.length, 0);
+    const otros = antiguo ? [] : datos.flatMap(g => [...g.prolongaciones, ...g.conceptos.filter(esJuicio)].map(c => ({ ...c, a:g.a }))).sort((x, y) => x.fecha.localeCompare(y.fecha));
     const hayTurnos = antiguo && gente.some(a => Object.keys(dato('hist2026') || {}).some(k => k.startsWith(a + '_' + m)));
     if (!l.length && !otros.length && !hayTurnos) return '';
     const cuerpo = (l.length ? (jefe ? porAgentes(l, 'h' + m) : l.map(ficha).join('')) : '<p class="mu">Sin turnos extra.</p>')
       + otros.map(c => linea(`${fechaCorta(c.fecha)} · ${jefe ? c.a + ' · ' : ''}${c.texto}${c.min ? ' ' + duracion(c.min) : ''}`, '')).join('')
-      + (antiguo ? '<p class="mu">Prolongaciones y juicios: sin datos en la app antes de diciembre de 2026.</p>' : '')
-      + botones(antiguo ? 'h:' + m : m);
+      + (antiguo ? linea('Jefatura de servicio', String(nJef)) + linea('Prolongaciones de colegio', String(nProl)) + '<p class="mu">Juicios y otros conceptos: sin datos antes de diciembre de 2026.</p>' : '')
+      + botones(m);
     return desplegable('h' + m, 'sub', `<b>${nomMes(m).split(' ')[0]}</b><span class="mu">${l.length} extra${l.length === 1 ? '' : 's'}</span>`, cuerpo);
   }).join('');
   return meses ? desplegable('anio' + y, 'card', `<b>${y}</b><span class="mu">mes a mes</span>`, meses) : '';
 }
-// Informe de servicio de un mes histórico: turnos, sin importes
-const TEXTO_TURNO = { M:'Mañana', T:'Tarde', N:'Noche', MT:'Mañana y tarde', OF:'Oficina', V:'Vacaciones', AP:'Asuntos propios', CP:'Compensación', HF:'Formación', EX:'Examen', ND:'No disponible' };
+const TEXTO_TURNO = { V:'Vacaciones', AP:'Asuntos propios', CP:'Compensación', HF:'Formación', EX:'Examen' };
 const diasMes = m => Array.from({ length:new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate() }, (_, i) => `${m}-${String(i + 1).padStart(2, '0')}`);
-function informeServicio(formato, m) {
-  const jefe = gestor(), partes = [], col = (t, u) => ({ t, u });
-  (jefe ? TODOS() : [yo]).forEach(a => {
-    if (!diasMes(m).some(f => dato('hist2026')?.[a + '_' + f])) return;
-    let ord = 0, ext = 0;
-    const filas = diasMes(m).map(f => ({ f, k:casilla(a, f) })).filter(({ k }) => k.c !== 'L' || k.x).map(({ f, k }) => {
-      const o = k.c === 'L' ? '-' : [k.c, k.c2].filter(Boolean).map(c => TEXTO_TURNO[c] || c).join(' y ');
-      ord += [k.c, k.c2].filter(c => ['M','T','N','MT','OF'].includes(c)).length; ext += k.x.length;
-      return { c:[fechaCorta(f), o, [...k.x].map(l => TEXTO_TURNO[l]).join(' y ') || '-'] };
-    });
-    partes.push({ h1:`SERVICIOS REALIZADOS · ${a}`, sub:nomMes(m), salto:true, hoja:a }, { cols:[col('Día', 4), col('Turno ordinario', 6), col('Turno extra', 6)],
-      filas:[...filas, { c:['Total', `${ord} turnos`, `${ext} extras`], suma:true }] });
-  });
-  if (!partes.length) return alert('No hay turnos de ese mes.');
-  const pie = `Resumen de servicio orientativo, sin valor de certificado · Generado el ${new Date().toLocaleDateString('es-ES')}`;
-  vistaPrevia({ partes, pie }, nomMes(m), `Servicios ${jefe ? 'todos' : yo} ${m}`, formato);
-}
 // ---------- Mi cuadrante (solo lectura) y permisos ----------
 let mesMio = EN_LINEA ? new Date(new Date().getFullYear(), new Date().getMonth(), 1) : new Date(2026, 11, 1), verA = '';
 const aQuien = () => gestor() ? verA || miCodigo() : yo;
@@ -2072,7 +2068,7 @@ $('#vista').onclick = async e => {
   if (a === 'editarprecios' || a === 'cancelarprecios') { editaPrecios = a === 'editarprecios'; return pintar(); }
   if (a === 'festivos') { verFestivos = !verFestivos; return pintar(); }
   if (a === 'sub') { subturnos = t.dataset.sub; return pintar(); }
-  if (a === 'pdf' || a === 'word' || a === 'excel') return t.dataset.p.startsWith('h:') ? informeServicio(a, t.dataset.p.slice(2)) : informe(a, t.dataset.p);
+  if (a === 'pdf' || a === 'word' || a === 'excel') return informe(a, t.dataset.p);
   if (a === 'micua') { mesMio = new Date(mesMio.getFullYear(), mesMio.getMonth() + Number(t.dataset.n), 1); return pintar(); }
   if (a === 'copia' && manda()) return entregar(`Copia bolsa ${iso(new Date())}.json`, JSON.stringify({ ...estado, motivos:EN_LINEA ? motivos : estado.motivos, ...(EN_LINEA ? extra : {}) }, null, 1), 'application/json');
   if (a === 'quitarhecho' && gestor()) {
