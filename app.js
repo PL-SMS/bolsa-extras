@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.40';
+const VERSION = '6.42';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -300,7 +300,7 @@ async function conectar() {
       oir('hist2026', v => extra.hist2026 = v || {});
       // Permisos: la Jefatura los lee enteros; cada uno, solo los suyos
       if (gestor()) oir('permisos', v => extra.permisos = v || {});
-      else for (const anio of new Set([2026, 2027, Number(anioDePermiso(new Date()))])) oir(`permisos/${anio}/${n}`, v => (extra.permisos[anio] ||= {})[n] = v);
+      else for (const anio of new Set([2026, 2027, Number(anioDePermiso(new Date())), Number(anioDePermiso(new Date())) + 1])) oir(`permisos/${anio}/${n}`, v => (extra.permisos[anio] ||= {})[n] = v);
       if (n === clave(SOPORTE)) oir('sugerencias', v => extra.sugerencias = v || {});
       oir('leidos', v => { extra.leidos = v || {}; extra.leidosListo = true; });
       if (jefe) {
@@ -834,7 +834,7 @@ const vistas = {
         + plegable('quitar', 'x', jefe ? 'Corregir o eliminar importe' : 'Importes por funcionario', jefe ? 'Corregir errores de meses sin cerrar' : 'Solo consulta', ver(panelQuitar()))
         + plegable('revision', 'star', 'Visto bueno y cierre', 'Quién ha revisado y qué está cerrado', ver(panelRevision())))
       + citar
-      + (gestor() ? '<h6>PERSONAL</h6>' + caja(plegable('permisos', 'cal', 'Permisos', 'Días de cada uno y lo que le queda', panelPermisos())) : '')
+      + (gestor() ? '<h6>PERSONAL</h6>' + caja(plegable('permisos', 'cal', 'Permisos', 'Días de cada uno y lo que le queda', panelPermisos()) + plegable('modperm', 'mas', 'Modificación de permisos', 'Añadir o quitar días', panelDias())) : '')
       + (jefe ? '<h6>MANDO</h6>' + caja(plegable('accidental', 'user', 'Jefe accidental', 'Dar el mando a un oficial', panelMando())) : '')
       + '<h6>HERRAMIENTAS</h6>' + caja(plegable('avisos', 'msg', 'Avisos por WhatsApp', 'Mensaje ya escrito', `<p class="mu">${esc(texto)}</p><div class="botones"><a class="boton pri" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(texto)}">Avisar del turno</a><a class="boton" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(resumen)}">Enviar turnos libres</a></div>`)
         + (puedeCuadrante() ? plegable('excel', 'up', 'Importar cuadrante', 'Desde el Excel 7x7', `<p class="mu">Elige el archivo .xlsx. Sustituye las casillas de los días que traiga; los turnos asignados en la app se mantienen. No se guardan los motivos de baja.</p><input type="file" id="excel" accept=".xlsx">`) : '')
@@ -1555,11 +1555,12 @@ const fichaPermiso = (a, anio) => dato('permisos')?.[anio]?.[cuenta(a)];
 // Los permisos de un año se gastan hasta el 31 de enero siguiente; los exámenes cuentan en el año en que son
 const anioDePermiso = d => String(d.getFullYear() - (d.getMonth() === 0 ? 1 : 0));
 function diasPermiso(a, anio) {
-  const l = [], sig = Number(anio) + 1, r = fichaPermiso(a, anio), quita = r?.quita || {};
+  const l = [], sig = Number(anio) + 1, r = fichaPermiso(a, anio), quita = r?.quita || {}, nuevo = fichaPermiso(a, String(sig))?.enero || {};
   for (const mes_ of [...Array(12)].map((_, i) => `${anio}-${String(i + 1).padStart(2, '0')}`).concat(`${sig}-01`))
     diasMes(mes_).forEach(f => {
       const c = casilla(a, f).c, enero = f.slice(5, 7) === '01', propio = f.startsWith(anio);
-      if (PERMISOS.includes(c) && quita[f] !== c && (c === 'EX' ? propio : !(propio && enero))) l.push({ f, c });
+      if (!PERMISOS.includes(c) || quita[f] === c) return;
+      if (c === 'EX' ? propio : !enero ? true : propio ? r?.enero?.[f] === c : nuevo[f] !== c) l.push({ f, c });
     });
   // Días puestos desde Gestión que no salen en el cuadrante
   Object.entries(r?.extra || {}).forEach(([id, x]) => l.push({ f:x.f, c:x.c, id }));
@@ -1592,7 +1593,7 @@ const listaDias = (id, dias) => desplegable(id, 'cogidos', `<b>Ver los días cog
 }).join('') || '<p class="mu">Ninguno</p>');
 // En el cuadrante: cabecera plegada y, dentro, cada concepto con sus días. El saldo solo está en Gestión
 function misPermisos(anio) {
-  const a = aQuien(), hoy = iso(new Date()), usados = {};
+  const a = gestor() ? miCodigo() : yo, hoy = iso(new Date()), usados = {};
   const soloPerm = new Set();
   diasPermiso(a, anio).filter(d => d.f <= hoy).forEach(d => { (usados[d.c] ||= []).push(d.f); if (d.id) soloPerm.add(d.c + d.f); });
   const hay = PERMISOS.filter(c => usados[c]), total = hay.reduce((n, c) => n + usados[c].length, 0);
@@ -1603,11 +1604,11 @@ function misPermisos(anio) {
     return l.length ? desplegable('perm' + c, 'pm-tipo', cabeza, `<div class="hojas">${l.map(f => hoja(f, c)).join('')}</div>`) : `<div class="pm-tipo cero"><div>${cabeza}</div></div>`;
   };
   return desplegable('perm', 'pm', `<span class="pm-arriba"><span class="pm-divisa">${divisa(a[0] === 'J', a[0] === 'O')}${a === 'J-1' ? distintivo : ''}</span>
-      <span class="pm-quien"><small>${gestor() ? 'PERMISOS' : 'MIS PERMISOS'}</small><b>${a} · ${anio}</b></span>
+      <span class="pm-quien"><small>MIS PERMISOS</small><b>${a} · ${anio}</b></span>
       <span class="pm-total"><b>${total}</b><small>${total === 1 ? 'día cogido' : 'días cogidos'}</small></span></span>
     <span class="pm-barra">${hay.map(c => `<i class="c-${c}" style="flex:${usados[c].length}"></i>`).join('')}</span>
     <span class="pm-leyenda">${hay.map(c => `<small><i class="c-${c}"></i>${c} <b>${usados[c].length}</b></small>`).join('')}<small class="ver"></small></span>`,
-    elegirQuien() + `<p class="mu">Los de ${anio} se gastan hasta el 31 de enero de ${Number(anio) + 1}.</p>` + PERMISOS.map(concepto).join(''));
+    `<p class="mu">Los de ${anio} se gastan hasta el 31 de enero de ${Number(anio) + 1}.</p>` + PERMISOS.map(concepto).join(''));
 }
 
 // Gestión › Permisos: lo rellena la Jefatura para cada persona y año
@@ -1625,39 +1626,40 @@ function borradorPermiso() {
   }
   return permBorrador;
 }
+const quienYAnio = (a, anio, anios) => `<div class="pdoble"><label class="campo"><span>Funcionario</span><select name="permquien">${TODOS().map(x => `<option ${x === a ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+  ${anios ? `<label class="campo"><span>Año</span><select name="permanio">${anios.map(x => `<option ${x === anio ? 'selected' : ''}>${x}</option>`).join('')}</select></label>` : ''}</div>`;
 function panelPermisos() {
   const a = personaPermisos(), anio = anioPermisos(), b = borradorPermiso(), r = b.r, dias = diasPermiso(a, anio), s = saldoPermisos(dias, r);
   const paso = (campo, n) => `<span class="paso"><button data-a="perm" data-c="${campo}" data-n="-1" aria-label="Uno menos">−</button><b>${n}</b><button data-a="perm" data-c="${campo}" data-n="1" aria-label="Uno más">+</button></span>`;
-  const linea_ = (c, t, sub, der) => `<div class="pfila">${sigla(c)}<span><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</span>${der}</div>`;
+  const celda_p = (c, t, campo) => `<div class="pdos"><span>${sigla(c)}<b>${t}</b></span>${paso(campo, r[campo])}</div>`;
   const anios = [...new Set(['2026', '2027', anioDePermiso(new Date())])].sort();
   const comp = Object.entries(r.comp);
-  return `<div class="campos"><label class="campo"><span>Funcionario</span><select name="permquien">${TODOS().map(x => `<option ${x === a ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
-    <label class="campo"><span>Año</span><select name="permanio">${anios.map(x => `<option ${x === anio ? 'selected' : ''}>${x}</option>`).join('')}</select></label></div>
-    <div class="pcaja"><div class="pquien"><div class="galon">${divisa(a[0] === 'J', a[0] === 'O')}${a === 'J-1' ? distintivo : ''}</div><b>${a}</b></div></div>
-    <div class="pcaja"><h4 class="rot">1 · PERMISO OFICIAL</h4>${linea_('V', 'Días de vacaciones', 'Los pone el jefe', paso('v', r.v))}${linea_('AP', 'Días de asuntos propios', 'Los pone el jefe', paso('ap', r.ap))}${linea_('+A', 'Años de servicio', 'La antigüedad sale en el cuadro 2', paso('anios', r.anios))}${linea_('HF', 'Horas de Formación', '', paso('hf', r.hf))}</div>
+  return `${quienYAnio(a, anio, anios)}
+    <div class="pcaja"><h4 class="rot">1 · PERMISO OFICIAL</h4><div class="pgrid">${celda_p('V', 'Vacaciones', 'v')}${celda_p('AP', 'Asuntos propios', 'ap')}${celda_p('+A', 'Años de servicio', 'anios')}${celda_p('HF', 'Horas de Formación', 'hf')}</div></div>
     <div class="pcaja"><h4 class="rot">2 · VACACIONES Y ASUNTOS PROPIOS</h4>${tablaSaldo(s.libres, false, true)}</div>
     <div class="pcaja"><h4 class="rot">3 · OTROS PERMISOS</h4><p class="mu">Van aparte, no restan de los de arriba</p>${tablaSaldo(s.otros, false)}
       ${comp.map(([id, x]) => `<div class="linea"><span>Día compensado · ${esc(x.m)}</span><button data-a="permquita" data-id="${esc(id)}" aria-label="Quitar">✕</button></div>`).join('')}
       <div class="compensa"><select name="permmotivo"><option>Tiro</option><option>Santa Rita</option><option>Otro</option></select><button data-a="permcomp">＋ Dar día compensado</button></div></div>
-    ${panelDias(a, anio, dias)}
     <div class="pcaja">${listaDias('gdias', dias)}</div>
     <div class="botones"><button class="pri" data-a="permguardar">${b.sucio ? 'Guardar' : b.guardado ? 'Guardado' : 'Guardar'}</button></div>`;
 }
 async function guardarPermiso() {
   const b = borradorPermiso();
   try { const antes = fichaPermiso(personaPermisos(), anioPermisos());
-    await ponerDato(`permisos/${anioPermisos()}/${cuenta(personaPermisos())}`, { ...b.r, extra:antes?.extra || null, quita:antes?.quita || null }); permBorrador = null; pintar(); }
+    await ponerDato(`permisos/${anioPermisos()}/${cuenta(personaPermisos())}`, { ...b.r, extra:antes?.extra || null, quita:antes?.quita || null, enero:antes?.enero || null }); permBorrador = null; pintar(); }
   catch (err) { console.error(err); alert('No se ha podido guardar. Comprueba que las reglas nuevas están publicadas en Firebase.'); }
 }
 
 // ---------- Modificar días de permiso ----------
 const SIGLA_TURNO = { M:'TM', T:'TT', N:'TN', MT:'M/T', L:'L' };
-let mdf = { k:'', modo:'add', tipo:'AP', fecha:'', mes:null, cuad:true };
-function panelDias(a, anio, dias) {
-  if (mdf.k !== a + anio) {
-    const hoy = iso(new Date());
-    mdf = { k:a + anio, modo:'add', tipo:'AP', fecha:'', mes:anioDePermiso(new Date()) === anio ? hoy.slice(0, 7) : anio + '-02', cuad:puedeCuadrante() };
-  }
+let mdf = { a:'', anio:'', modo:'add', tipo:'AP', fecha:'', mes:null, cuad:true };
+const aniosEnCurso = () => { const y = Number(anioDePermiso(new Date())); return [String(y), String(y + 1)]; };
+const mesInicial = anio => { const m = iso(new Date()).slice(0, 7); return m >= anio + '-01' && m <= (Number(anio) + 1) + '-01' ? m : anio + '-01'; };
+function panelDias() {
+  const a = personaPermisos();
+  if (mdf.a !== a) mdf = { a, anio:aniosEnCurso()[0], modo:'add', tipo:'AP', fecha:'', mes:mesInicial(aniosEnCurso()[0]), cuad:puedeCuadrante() };
+  const anio = mdf.anio, dias = diasPermiso(a, anio);
+  const campoAnio = `<select name="mdfanio" aria-label="Año del permiso">${aniosEnCurso().map(x => `<option ${x === anio ? 'selected' : ''}>${x}</option>`).join('')}</select>`;
   const larga = f => new Date(f + 'T12:00').toLocaleDateString('es-ES', { weekday:'long', day:'numeric', month:'long' });
   const corta = f => new Date(f + 'T12:00').toLocaleDateString('es-ES', { weekday:'short', day:'numeric', month:'short' }).replace(',', '');
   const b = (q, v, cls, html) => `<button data-a="mdf" data-q="${q}" data-v="${v}" class="${cls}">${html}</button>`;
@@ -1668,14 +1670,15 @@ function panelDias(a, anio, dias) {
     const dm = diasMes(mdf.mes), hueco = (new Date(dm[0] + 'T12:00').getDay() + 6) % 7;
     const sel = mdf.fecha && casillaTxt(mdf.fecha);
     const ya = mdf.fecha && dias.find(d => d.f === mdf.fecha);
-    const fuera = mdf.fecha && mdf.tipo !== 'EX' && anioDePermiso(new Date(mdf.fecha + 'T12:00')) !== anio;
-    const pega = ya ? `Ese día ya tiene ${ya.c} contado.` : fuera ? `Ese día pertenece a los permisos de ${anioDePermiso(new Date(mdf.fecha + 'T12:00'))}.` : '';
+    const fuera = mdf.fecha && (mdf.fecha < anio + '-01-01' || mdf.fecha > (Number(anio) + 1) + (mdf.tipo === 'EX' ? '-00' : '-01-31'));
+    const pega = ya ? `Ese día ya tiene ${ya.c} contado en ${anio}.` : fuera ? `Con permisos de ${anio} no se puede coger ese día.` : '';
     cuerpo = `<h4 class="rot">1 · QUÉ PERMISO</h4><div class="mdf-tipos">${PERMISOS.map(c => b('tipo', c, mdf.tipo === c ? 'on' : '', `<s class="c-${c}">${c}</s><small>${TEXTO_TURNO[c].replace('Horas de ', '').replace('Asuntos propios', 'Asuntos p.').replace('Compensación', 'Compens.')}</small>`)).join('')}</div>
-      <h4 class="rot">2 · ASIGNAR DÍA</h4><div class="mdf-cal"><div class="mdf-nav">${b('mes', -1, '', '‹')}<b>${new Date(mdf.mes + '-15T12:00').toLocaleDateString('es-ES', { month:'long', year:'numeric' })}</b>${b('mes', 1, '', '›')}</div>
+      <h4 class="rot">2 · AÑO DEL PERMISO</h4>${campoAnio}
+      <h4 class="rot">3 · ASIGNAR DÍA</h4><div class="mdf-cal"><div class="mdf-nav">${b('mes', -1, '', '‹')}<b>${new Date(mdf.mes + '-15T12:00').toLocaleDateString('es-ES', { month:'long', year:'numeric' })}</b>${b('mes', 1, '', '›')}</div>
       <div class="mdf-dias">${['L','M','X','J','V','S','D'].map(x => `<small>${x}</small>`).join('')}${'<i></i>'.repeat(hueco)}${dm.map(f => { const k = casillaTxt(f); return b('dia', f, `c-${k.c} ${f === mdf.fecha ? 'sel' : ''}`, `<em>${+f.slice(8)}</em>${esc(k.s)}`); }).join('')}</div></div>
       ${sel ? `<div class="mdf-hay"><s class="c-${sel.c}">${esc(sel.s)}</s><span><b>${larga(mdf.fecha)}</b><small>Ahora tiene anotado: <b>${esc((CODIGOS[sel.c] || sel.c).toLowerCase())}</b></small></span></div>` : '<p class="mu">Toca un día del calendario.</p>'}
       ${sel && sel.c === 'L' ? '<div class="mdf-aviso">Ese día libra según el cuadrante.</div>' : ''}
-      <h4 class="rot">3 · ¿SE APUNTA EN EL CUADRANTE?</h4>
+      <h4 class="rot">4 · ¿SE APUNTA EN EL CUADRANTE?</h4>
       ${radio(1, 'Sí, que salga en el cuadrante', !puedeCuadrante() ? 'El cuadrante solo lo modifica J-2' : sel ? `La casilla pasa de ${esc(sel.s)} a ${mdf.tipo}` : 'Sale la casilla ese día', !puedeCuadrante())}
       ${radio(0, 'No, solo en permisos', 'Cuenta como cogido, pero no sale en el cuadrante')}
       <div class="mdf-aviso">${mdf.cuad ? '⚠️ <span><b>Anótalo también en el Drive.</b><br>El cuadrante del Drive es el que manda.</span>' : '⚠️ <span>Al no salir en el cuadrante, <b>la bolsa sí podrá llamarle</b> ese día.</span>'}</div>
@@ -1683,13 +1686,12 @@ function panelDias(a, anio, dias) {
       ${b('anadir', '', 'mdf-oro', `Añadir día a ${a}`).replace('<button ', `<button ${!sel || pega ? 'disabled ' : ''}`)}`;
   } else {
     const quitados = Object.entries(fichaPermiso(a, anio)?.quita || {});
-    cuerpo = `<h4 class="rot">DÍAS COGIDOS</h4>${[...dias].reverse().map(d => `<div class="mdf-fila"><s class="c-${d.c}">${d.c}</s><span><b>${corta(d.f)}</b><small>${d.id ? 'Solo en permisos' : 'En el cuadrante'}</small></span>${b('quitar', d.f + '|' + d.c + '|' + (d.id || ''), 'mdf-x', '✕')}</div>`).join('') || '<p class="mu">No tiene días cogidos.</p>'}
+    cuerpo = `<h4 class="rot">AÑO DEL PERMISO</h4>${campoAnio}<h4 class="rot">DÍAS COGIDOS</h4>${[...dias].reverse().map(d => `<div class="mdf-fila"><s class="c-${d.c}">${d.c}</s><span><b>${corta(d.f)}</b><small>${d.id ? 'Solo en permisos' : 'En el cuadrante'}</small></span>${b('quitar', d.f + '|' + d.c + '|' + (d.id || ''), 'mdf-x', '✕')}</div>`).join('') || '<p class="mu">No tiene días cogidos.</p>'}
       ${quitados.length ? `<h4 class="rot">NO SE CUENTAN</h4>${quitados.map(([f, c]) => `<div class="mdf-fila"><s class="c-${c}">${c}</s><span><b>${corta(f)}</b><small>Sigue en el cuadrante</small></span>${b('recontar', f, '', 'Contar')}</div>`).join('')}` : ''}`;
   }
-  return desplegable('mdf', 'mdf', `<span><small>MODIFICAR DÍAS</small><b>${a} · ${anio}</b></span>`,
-    `<div class="subp">${b('modo', 'add', mdf.modo === 'add' ? 'activo' : '', '＋ Añadir')}${b('modo', 'del', mdf.modo === 'del' ? 'activo' : '', '− Quitar')}</div>${cuerpo}`);
+  return `<div class="mdf">${quienYAnio(a)}<div class="subp">${b('modo', 'add', mdf.modo === 'add' ? 'activo' : '', '＋ Añadir')}${b('modo', 'del', mdf.modo === 'del' ? 'activo' : '', '− Quitar')}</div>${cuerpo}</div>`;
 }
-const nodoPermiso = () => `permisos/${anioPermisos()}/${cuenta(personaPermisos())}`;
+const nodoPermiso = (anio = mdf.anio) => `permisos/${anio}/${cuenta(personaPermisos())}`;
 const sinPermiso = err => { console.error(err); alert('No se ha podido guardar. Comprueba que las reglas nuevas están publicadas en Firebase.'); };
 function ponerCasillaPermiso(a, f, c) {
   return guardar(est => {
@@ -1707,15 +1709,19 @@ async function tocarDias(q, v) {
   else if (q === 'cuad') mdf.cuad = !!+v;
   else if (q === 'mes') {
     const d = new Date(mdf.mes + '-15T12:00'); d.setMonth(d.getMonth() + Number(v));
-    const m = iso(d).slice(0, 7), anio = Number(anioPermisos());
+    const m = iso(d).slice(0, 7), anio = Number(mdf.anio);
     if (m >= anio + '-01' && m <= (anio + 1) + '-01') { mdf.mes = m; mdf.fecha = ''; }
   } else try {
     if (q === 'recontar') await ponerDato(`${nodoPermiso()}/quita/${v}`, null);
     if (q === 'anadir' && mdf.fecha) {
       const f = mdf.fecha, c = mdf.tipo;
+      const anio = mdf.anio, sig = String(Number(anio) + 1);
       mdf.fecha = '';
       if (mdf.cuad && puedeCuadrante()) {
-        if (fichaPermiso(a, anioPermisos())?.quita?.[f]) await ponerDato(`${nodoPermiso()}/quita/${f}`, null);
+        if (fichaPermiso(a, anio)?.quita?.[f]) await ponerDato(`${nodoPermiso()}/quita/${f}`, null);
+        // Enero del propio año hay que marcarlo, y si vuelve al anterior, desmarcarlo
+        if (c !== 'EX' && f.startsWith(anio + '-01')) await ponerDato(`${nodoPermiso()}/enero/${f}`, c);
+        if (f.startsWith(sig + '-01') && fichaPermiso(a, sig)?.enero?.[f]) await ponerDato(`${nodoPermiso(sig)}/enero/${f}`, null);
         await ponerCasillaPermiso(a, f, c);
       } else await ponerDato(`${nodoPermiso()}/extra/d${Date.now()}`, { f, c });
     }
@@ -1738,7 +1744,7 @@ function quitarDia(a, f, c, id) {
     h.close();
     if (q !== 'aceptar') return;
     try {
-      if (datos.como === 'cuad') await ponerCasillaPermiso(a, f, datos.pasa);
+      if (datos.como === 'cuad') { if (fichaPermiso(a, mdf.anio)?.enero?.[f]) await ponerDato(`${nodoPermiso()}/enero/${f}`, null); await ponerCasillaPermiso(a, f, datos.pasa); }
       else await ponerDato(`${nodoPermiso()}/quita/${f}`, c);
       pintar();
     } catch (err) { sinPermiso(err); }
@@ -2425,7 +2431,7 @@ $('#vista').onclick = async e => {
   if (a === 'borrar') guardar(est => { delete est.ofertas[id]; est.pasadas = 0; anota(est, 'Turno borrado'); });
 };
 
-$('#vista').addEventListener('change', e => { if (e.target.name === 'permquien' || e.target.name === 'permanio') { if (e.target.name === 'permquien') permQuien = e.target.value; else permAnio = e.target.value; permBorrador = null; e.target.blur(); return pintar(); } if (e.target.name === 'vera') { verA = e.target.value; e.target.blur(); return pintar(); } if (e.target.name === 'anio') { anioSel = e.target.value; e.target.blur(); pintar(); } });
+$('#vista').addEventListener('change', e => { if (e.target.name === 'mdfanio') { mdf.anio = e.target.value; mdf.mes = mesInicial(mdf.anio); mdf.fecha = ''; e.target.blur(); return pintar(); } if (e.target.name === 'permquien' || e.target.name === 'permanio') { if (e.target.name === 'permquien') permQuien = e.target.value; else permAnio = e.target.value; permBorrador = null; e.target.blur(); return pintar(); } if (e.target.name === 'vera') { verA = e.target.value; e.target.blur(); return pintar(); } if (e.target.name === 'anio') { anioSel = e.target.value; e.target.blur(); pintar(); } });
 $('#vista').addEventListener('change', e => {
   const n = e.target.name, v = e.target.value;
   if (n === 'mesrev') mesRevision = v; else if (n === 'qmes') mesQuitar = v; else if (n === 'qquien') quienQuitar = v; else return;

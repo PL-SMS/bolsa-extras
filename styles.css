@@ -441,3 +441,20 @@ details.mdf[open]{padding-bottom:13px}
 .mdf-como label{display:flex;gap:11px;align-items:flex-start;margin:8px 0;padding:12px;border:1px solid var(--linea);border-radius:15px;background:#0f1a36;cursor:pointer}
 .mdf-como label:has(input:checked){border-color:var(--oro);background:#e9c46a14}.mdf-como input{flex:none;width:18px;height:18px;margin:2px 0 0;accent-color:#e9c46a;padding:0}
 .mdf-como small{display:block;font-size:12px;color:var(--mu)}
+/* Permisos en pequeño */
+.pdoble{display:flex;gap:8px;margin-bottom:8px}.pdoble .campo{flex:1;margin:0}.pdoble select{width:100%}
+.pgrid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.pdos{display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 4px;border:1px solid #ffffff14;border-radius:13px;text-align:center}
+.pdos>span{display:flex;align-items:center;gap:6px;min-height:30px;justify-content:center}.pdos b{font-size:12px;line-height:1.2}
+.pdos s{flex:none;width:26px;padding:3px 0;border-radius:6px;font-size:10px;font-weight:800;text-decoration:none}
+.pdos .paso button{width:32px;height:30px}
+.mdf .rot{margin:10px 0 5px}.mdf select[name=mdfanio]{width:100%;padding:8px 11px}.mdf .subp{margin-bottom:2px}.mdf .subp button{padding:7px}
+.mdf-tipos button{padding:5px 0 4px;gap:2px}.mdf-tipos s{width:26px;padding:3px 0;font-size:11px}
+.mdf-cal{max-width:340px;margin:0 auto;padding:7px 5px}.mdf-nav{margin-bottom:4px}.mdf-nav button{width:32px;height:28px}.mdf-nav b{font-size:14px}
+.mdf-dias{gap:3px}.mdf-dias>small{font-size:10px}
+.mdf-dias button{height:31px;padding:0;border-radius:8px;font-size:11px;line-height:1.1;display:flex;flex-direction:column;justify-content:center;align-items:center}
+.mdf-dias button em{font-size:8.5px}
+.mdf-hay{margin-top:7px;padding:7px 10px}.mdf-hay s{padding:5px 0}
+.mdf-opc{margin-top:5px;padding:8px 10px;gap:9px}.mdf-opc b{font-size:13px}.mdf-opc small{font-size:11px}.mdf-opc i{width:15px;height:15px}
+.mdf-aviso{margin-top:7px;padding:7px 10px;font-size:12px}.mdf-oro{margin-top:8px;padding:11px}
+.mdf-fila{margin-top:5px;padding:5px 9px}.mdf-fila s{padding:5px 0}.mdf-x{width:30px;height:30px}
