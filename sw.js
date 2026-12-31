@@ -1,4 +1,4 @@
-const CACHE = 'bolsa-v6.25';
+const CACHE = 'bolsa-v6.26';
 const FICHEROS = ['./','index.html','styles.css','app.js','importar.js','informes.js','config.js','manifest.webmanifest','icon-192.png','icon-512.png','escudo.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHEROS.map(f => new Request(f, { cache:'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('bolsa-') && x !== CACHE).map(x => caches.delete(x)))).then(() => clients.claim())));
@@ -28,6 +28,10 @@ async function queAviso() {
       await anota('./errorVisto', av.error);
       return ['Error de datos', 'Un agente ha marcado un error en su resumen. Míralo en Gestión.', 'revision'];
     }
+    if (av.solicitud && av.solicitud > Number(await apunte('./solicitudVista')) && Date.now() - av.solicitud < 432e5) {
+      await anota('./solicitudVista', av.solicitud);
+      return ['Prolongación o juicio por revisar', 'Un agente lo ha comunicado. Míralo en Gestión.', 'solicitud'];
+    }
     // Los mandos también dan el visto bueno: resumen del día 5 y resumen corregido
     const suyo = av.corregido?.[await movil()];
     if (suyo && suyo > Number(await apunte('./corregidoVisto')) && Date.now() - suyo < 432e5) {
@@ -44,6 +48,12 @@ async function queAviso() {
       return ['Post-it leído', 'Míralo en el tablón de avisos, en Inicio.', 'leido'];
     }
     return parada ? ['Elección parada', 'El sistema está parado y hay turnos libres. Pulsa Inicio en Gestión.', 'parada'] : ['Turno elegido', 'Hay turnos por apuntar en el cuadrante del Drive. Míralo en Gestión.', 'apuntar'];
+  }
+  // Un oficial también pone post-it: se le avisa cuando lo han leído todos
+  const leidoMio = av.leido?.[rol];
+  if (leidoMio && leidoMio > Number(await apunte('./leidoVisto')) && Date.now() - leidoMio < 432e5) {
+    await anota('./leidoVisto', leidoMio);
+    return ['Post-it leído', 'Míralo en el tablón de avisos, en Inicio.', 'leido'];
   }
   const citado = av.citacion?.[await movil()];
   if (citado && citado > Number(await apunte('./citacionVista')) && Date.now() - citado < 432e5) {

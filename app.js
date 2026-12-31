@@ -10,9 +10,9 @@ let activarAvisos, avisar, estadoAvisos = '';
 
 const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','A-27','A-28','A-29','A-30'];
 const MANDOS = ['J-1','J-2','O-2','O-3'];
-const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '6.25';
+const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
+const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
+const VERSION = '6.26';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -46,6 +46,14 @@ const TRATO = { GESTOR:'Gestor', J1:'Inspector Jefe', INSPECTOR:'Inspector', 'O-
 const OFICIALES = ['O-2','O-3'];
 const LECTORES = [...OFICIALES, ...AGENTES]; // quienes reciben y firman como leído el tablón
 const oficial = () => OFICIALES.includes(yo);
+// Jefe accidental: un oficial, solo en los tramos que le han dado J-1 o J-2 (lo mismo comprueban las reglas)
+const tramosDe = a => Object.values(dato('accidental')?.[a.replace('-', '').toLowerCase()] || {}).filter(x => x?.h > Date.now()).sort((x, y) => x.d - y.d);
+const accidental = (a = yo) => OFICIALES.includes(a) && tramosDe(a).some(x => x.d <= Date.now());
+const manda = () => gestor() || accidental(); // lleva la bolsa hoy
+const firma = () => JEFES[yo] || yo; // con qué indicativo firma post-it y citaciones
+const autor = () => accidental() ? `${yo} (jefe accidental)` : 'Inspector';
+// Un post-it lo leen todos menos quien lo pone
+const lectoresDe = n => LECTORES.filter(a => a !== n.de);
 const miCodigo = () => gestor() ? JEFES[yo] : yo; // J-1, J-2, O-2 o A-24
 if (EN_LINEA) delete JEFES.GESTOR; // online solo gestionan J-1 y J-2
 const gestor = () => yo in JEFES;
@@ -85,7 +93,7 @@ const abiertas = new Set();
 // Motivos de cada turno: en una rama aparte que solo puede leer el inspector
 let motivos = {};
 const motivoDe = id => EN_LINEA ? motivos[id] : estado.motivos?.[id];
-const porque = id => gestor() && motivoDe(id) ? `<div class="mu">Motivo: ${esc(motivoDe(id))}</div>` : '';
+const porque = id => manda() && motivoDe(id) ? `<div class="mu">Motivo: ${esc(motivoDe(id))}</div>` : '';
 const guardarMotivo = (id, texto) => EN_LINEA ? escribirMotivo(id, texto) : guardar(e => { (e.motivos ||= {})[id] = texto; });
 let escribirMotivo = () => {};
 const POS = { TM:1, TT:2, TN:3 };
@@ -134,12 +142,12 @@ function motivo(e, a, o, autorizado) {
 const completar = v => ({ ...inicial(), ...v, ...(v?.reparto || {}), ofertas:v?.reparto?.ofertas || {}, cambios:v?.cambios || {} });
 const REPARTO = ['ofertas','turno','pasadas','volver','log','desde'];
 // Fuera de «bolsa»: cada rama tiene sus propios permisos de lectura
-const extra = { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{}, aviso:null };
+const extra = { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{}, aviso:null, accidental:{}, solicitudes:{} };
 const dato = k => EN_LINEA ? extra[k] : estado?.[k];
 const clave = a => a.replace('-', '').toLowerCase();
 // Nombre de la cuenta: la de J-2 es «inspector»
 const cuenta = a => a === 'J-2' ? 'inspector' : clave(a);
-let avisarCorregido = null, avisarCitacion = null, avisarNota = null, avisarTurno = null, probarAviso = null;
+let avisosDirectos = null, avisarCorregido = null, avisarCitacion = null, avisarNota = null, avisarTurno = null, probarAviso = null;
 let ponerDato = (ruta, valor) => guardar(e => {
   const partes = ruta.split('/');
   if (partes[0] === 'privado') { e.precios = valor; return; }
@@ -179,7 +187,7 @@ async function conectar() {
     const app = initializeApp(firebaseConfig);
     const base_ = db.getDatabase(app), auth = au.getAuth(app);
     const raiz = db.ref(base_, 'bolsa'), reparto = db.ref(base_, 'bolsa/reparto');
-    let dejar = null, dejarMotivos = null, dejarExtra = [];
+    let dejar = null, dejarMotivos = null, dejarExtra = [], dejarAcc = null, conAcc = false, usuarioN = '';
     ponerDato = (ruta, valor) => db.set(db.ref(base_, ruta), valor)
       .catch(() => alert('No se ha podido guardar. Falta actualizar las reglas en Firebase.'));
     escribirMotivo = (id, texto) => db.set(db.ref(base_, 'privado/motivos/' + id), texto)
@@ -249,9 +257,47 @@ async function conectar() {
       await au.signOut(auth);
     };
     cambiarClave = clave => au.updatePassword(auth.currentUser, clave);
+    const soltar_ = () => {
+      dejarMotivos?.(); dejarMotivos = null; motivos = {};
+      dejarExtra.forEach(f => f()); dejarExtra = [];
+      Object.assign(extra, { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{}, solicitudes:{} });
+    };
+    // Lo que se puede leer depende de quién entra; un oficial gana y pierde permisos según sus días de mando
+    const suscribir = () => {
+      soltar_();
+      const n = usuarioN;
+      conAcc = accidental();
+      const jefe = gestor() || conAcc;
+      if (jefe) dejarMotivos = db.onValue(db.ref(base_, 'privado/motivos'), s => { motivos = s.val() || {}; if (estado) pintar(); }, () => {});
+      const oir = (ruta, poner) => dejarExtra.push(db.onValue(db.ref(base_, ruta), s => { poner(s.val()); if (estado) pintar(); }, () => {}));
+      oir('tarifas', v => extra.tarifas = v);
+      oir('leidos', v => extra.leidos = v || {});
+      if (jefe) {
+        oir('privado/precios', v => extra.precios = v);
+        oir('conceptos', v => extra.conceptos = v || {});
+        oir('drive', v => extra.drive = v);
+        oir('revision', v => extra.revision = v || {});
+        oir('anulados', v => extra.anulados = v || {});
+        oir('cierres', v => extra.cierres = v || {});
+        oir('citaciones', v => extra.citaciones = v || {});
+        oir('solicitudes', v => extra.solicitudes = v || {});
+      } else {
+        oir('anulados/' + n, v => extra.anulados = { [n]:v || {} });
+        oir('cierres/' + n, v => extra.cierres = { [n]:v || {} });
+        oir('conceptos/' + n, v => extra.conceptos = { [n]:v || {} });
+        oir('revision/' + n, v => extra.revision = { [n]:v || {} });
+        // El oficial manda citaciones siempre y solo lee el precio de su categoría
+        if (n[0] === 'o') { oir('citaciones', v => extra.citaciones = v || {}); oir('privado/precios/O', v => extra.precios = { O:v }); }
+        else { oir('citaciones/' + n, v => extra.citaciones = { [n]:v || {} }); oir('solicitudes/' + n, v => extra.solicitudes = { [n]:v || {} }); }
+      }
+    };
+    // Empieza o termina el mando sin cerrar la app
+    const revisarMando = () => { if (usuarioN && accidental() !== conAcc) { suscribir(); if (estado) pintar(); } };
+    setInterval(revisarMando, 30000);
+    // Un oficial sin mando solo puede escribir los post-it, no el resto
+    avisosDirectos = cambio => db.runTransaction(db.ref(base_, 'bolsa/avisos'), v => JSON.parse(JSON.stringify(cambio(Object.values(v || {}))))).catch(fallo);
     au.onAuthStateChanged(auth, async user => {
-      dejar?.(); dejar = null; dejarMotivos?.(); dejarMotivos = null; motivos = {};
-      dejarExtra.forEach(f => f()); dejarExtra = []; Object.assign(extra, { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{} });
+      dejar?.(); dejar = null; dejarAcc?.(); dejarAcc = null; soltar_(); extra.accidental = {}; usuarioN = ''; conAcc = false;
       if (!user) { $('#modo').textContent = 'Sin sesión'; return pantallaAcceso((c, p) => au.signInWithEmailAndPassword(auth, c, p)); }
       const n = user.email.split('@')[0];
       yo = ['gestor', 'inspector', 'j1'].includes(n) ? n.toUpperCase() : (n[0] === 'o' ? 'O-' : 'A-') + n.slice(1);
@@ -262,27 +308,9 @@ async function conectar() {
       } catch (err) { console.error(err); }
       dejar = db.onValue(raiz, s => { estado = completar(s.val()); pintar(); },
         () => { $('#modo').textContent = 'Sin permiso: revisa las reglas'; });
-      if (gestor()) dejarMotivos = db.onValue(db.ref(base_, 'privado/motivos'), s => { motivos = s.val() || {}; if (estado) pintar(); }, () => {});
-      const oir = (ruta, poner) => dejarExtra.push(db.onValue(db.ref(base_, ruta), s => { poner(s.val()); if (estado) pintar(); }, () => {}));
-      oir('tarifas', v => extra.tarifas = v);
-      oir('leidos', v => extra.leidos = v || {});
-      if (gestor()) {
-        oir('privado/precios', v => extra.precios = v);
-        oir('conceptos', v => extra.conceptos = v || {});
-        oir('drive', v => extra.drive = v);
-        oir('revision', v => extra.revision = v || {});
-        oir('anulados', v => extra.anulados = v || {});
-        oir('cierres', v => extra.cierres = v || {});
-        oir('citaciones', v => extra.citaciones = v || {});
-      } else {
-        oir('anulados/' + n, v => extra.anulados = { [n]:v || {} });
-        oir('cierres/' + n, v => extra.cierres = { [n]:v || {} });
-        oir('citaciones/' + n, v => extra.citaciones = { [n]:v || {} });
-        oir('conceptos/' + n, v => extra.conceptos = { [n]:v || {} });
-        oir('revision/' + n, v => extra.revision = { [n]:v || {} });
-        // El oficial solo puede leer el precio de su categoría
-        if (n[0] === 'o') oir('privado/precios/O', v => extra.precios = { O:v });
-      }
+      usuarioN = n;
+      suscribir();
+      dejarAcc = db.onValue(db.ref(base_, 'accidental'), s => { extra.accidental = s.val() || {}; revisarMando(); if (estado) pintar(); }, () => {});
       $('#modo').textContent = 'Online · sincronizado';
       if ('Notification' in window && Notification.permission === 'granted') activarAvisos();
     });
@@ -318,7 +346,7 @@ async function conectar() {
         return r;
       } catch (err) { fallo(err); }
     };
-    const escribirCambio = cambio => yo === 'J1' ? escribirSinCuadrante(cambio) : gestor()
+    const escribirCambio = cambio => yo === 'J1' || accidental() ? escribirSinCuadrante(cambio) : gestor()
       ? db.runTransaction(raiz, v0 => {
           if (!v0) return v0;
           const e = completar(v0), antes = sigue(e);
@@ -391,7 +419,7 @@ const adjudicar = (id, quien, autorizado, libre) => guardar(e => {
   o.agente = quien;
   // Un mando no está en la rueda: ni mueve el turno de elegir ni el icono de WhatsApp
   if (!MANDOS.includes(quien)) { o.cuando = Date.now(); e.pasadas = 0; if (elige(e) === quien) avanzar(e); }
-  anota(e, `Inspector adjudica a ${quien} ${TURNOS[o.turno].toLowerCase()} del ${dia(o.fecha)}${sinDescanso ? ' (sin descanso, con autorización)' : ''}`);
+  anota(e, `${autor()} adjudica a ${quien} ${TURNOS[o.turno].toLowerCase()} del ${dia(o.fecha)}${sinDescanso ? ' (sin descanso, con autorización)' : ''}`);
 });
 // Deshacer una adjudicación: el de libre elección se borra; el publicado vuelve a quedar libre
 function desasignar(e, id) {
@@ -412,7 +440,7 @@ function quitarDeMando(id) {
 }
 const darTurno = quien => guardar(e => {
   e.turno = ordenar(e.puntos, e.detalle).indexOf(quien); e.pasadas = 0; e.volver = '';
-  anota(e, `Inspector: ahora elige ${quien}`);
+  anota(e, `${autor()}: ahora elige ${quien}`);
 });
 function confirmar(titulo, detalle, alAceptar, si = 'Aceptar', clase = 'pri') {
   const h = $('#hoja');
@@ -456,7 +484,7 @@ const pasar = (quien, saltado) => guardar(e => {
   if (e.parada && !saltado) return false;
   if (elige(e) !== quien) return false;
   e.pasadas++; avanzar(e);
-  anota(e, saltado ? `Inspector salta el turno de ${quien}` : `${quien} pasa turno`);
+  anota(e, saltado ? `${autor()} salta el turno de ${quien}` : `${quien} pasa turno`);
 });
 
 async function notificar(titulo, texto) {
@@ -480,22 +508,22 @@ const momento = t => new Date(t).toLocaleString('es-ES', { day:'2-digit', month:
 function estadoNota(n) {
   const l = leidosDe(n.id);
   if (n.para) return l[clave(n.para)] ? `✓ Leído por ${esc(n.para)} · ${momento(l[clave(n.para)])}` : `Sin leer por ${esc(n.para)}`;
-  const faltan = LECTORES.filter(a => !l[clave(a)]);
-  return faltan.length ? `Leído ${LECTORES.length - faltan.length} de ${LECTORES.length} · faltan ${faltan.length <= 4 ? faltan.map(a => a.replace('-', '\u2011')).join(', ') : faltan.length}` : '✓ Leído por todos';
+  const faltan = lectoresDe(n).filter(a => !l[clave(a)]);
+  return faltan.length ? `Leído ${lectoresDe(n).length - faltan.length} de ${lectoresDe(n).length} · faltan ${faltan.length <= 4 ? faltan.map(a => a.replace('-', '\u2011')).join(', ') : faltan.length}` : '✓ Leído por todos';
 }
 function pieNota(n) {
   const id = esc(n.id);
-  if (gestor()) return `<div class="es">${estadoNota(n)}</div><div class="bt"><button type="button" data-a="quitaraviso" data-id="${id}">✓ Quitar</button><button type="button" data-a="editaraviso" data-id="${id}">✎ Modificar</button></div>`;
+  if (manda() || n.de === yo) return `<div class="es">${estadoNota(n)}</div><div class="bt"><button type="button" data-a="quitaraviso" data-id="${id}">✓ Quitar</button><button type="button" data-a="editaraviso" data-id="${id}">✎ Modificar</button></div>`;
   return leidosDe(n.id)[clave(yo)] ? '<div class="es">✓ Leído</div>' : `<div class="bt"><button type="button" data-a="leido" data-id="${id}">✓ Leído</button></div>`;
 }
 function marcarLeido(id) {
   const n = (estado.avisos || []).find(x => x.id === id);
   if (!n) return;
-  const completo = n.para || LECTORES.every(a => a === yo || leidosDe(id)[clave(a)]);
+  const completo = n.para || lectoresDe(n).every(a => a === yo || leidosDe(id)[clave(a)]);
   ponerDato(`leidos/${id}/${clave(yo)}`, Date.now());
   // Aviso a quien la puso; si es para todos, solo cuando la ha leído el último
   if (EN_LINEA && completo) {
-    const jefe = n.de === 'J-1' ? 'j1' : 'inspector';
+    const jefe = cuenta(n.de || 'J-2');
     ponerDato(`aviso/leido/${jefe}`, Date.now());
     avisar(jefe);
   }
@@ -514,16 +542,17 @@ function editarAviso(id) {
     if (!texto) return alert('Escribe el texto.');
     $('#hoja').close();
     if (texto === n.texto && para === (n.para || '') && fecha === (n.fecha || '')) return;
-    publicarNota({ id:'p' + Date.now(), texto, fecha, para, de:JEFES[yo] }, id);
+    publicarNota({ id:'p' + Date.now(), texto, fecha, para, de:firma() }, id);
   };
 }
 async function publicarNota(nota, sustituye) {
-  const r = await guardar(est => {
-    est.avisos = [...(est.avisos || []).filter(n => n.id !== sustituye), nota];
+  const poner = lista_ => [...lista_.filter(n => n.id !== sustituye), nota];
+  const r = avisosDirectos && oficial() && !accidental() ? await avisosDirectos(poner) : await guardar(est => {
+    est.avisos = poner(est.avisos || []);
     anota(est, `Aviso de ${nota.de} para ${nota.para || 'todos'}${sustituye ? ' (modificado)' : ''}`);
   });
   if (sustituye) ponerDato(`leidos/${sustituye}`, null);
-  if (avisarNota && r?.committed !== false) avisarNota(nota.para ? [nota.para] : LECTORES);
+  if (avisarNota && r?.committed !== false) avisarNota(nota.para ? [nota.para] : lectoresDe(nota));
 }
 const formNota = (tipo, pista) => `<form id="nota" class="entra" data-tipo="${tipo}"><textarea name="texto" rows="1" maxlength="200" required placeholder="${pista}" aria-label="${pista}"></textarea>${tipo === 'aviso' ? `<label class="campo"><span>Para quién</span><select name="para"><option value="">Todos</option>${LECTORES.map(a => `<option>${a}</option>`).join('')}</select></label>` : ''}<label class="campo"><span>Día (opcional)</span><input type="date" name="fecha"></label><button class="btn2 pri">${tipo === 'aviso' ? 'Publicar' : 'Guardar'}</button></form>`;
 
@@ -622,30 +651,29 @@ const vistas = {
     const cabeza = parada ? ['rojo', 'Elección parada', 'De momento no se puede elegir']
       : toca === yo ? ['ok', 'Te toca elegir', `${libres().length} libres${plazo() ? ` · plazo ${plazo()}` : ''}`]
       : toca ? ['ok', `Ahora elige ${toca}`, `Reparto en marcha · ${libres().length} ${libres().length === 1 ? 'turno libre' : 'turnos libres'}`] : ['gris', 'Reparto cerrado', 'No hay turnos por elegir'];
-    const avisos = postits((estado.avisos || []).filter(n => jefe || !n.para || n.para === yo), '', true);
+    const avisos = postits((estado.avisos || []).filter(n => manda() || !n.para || n.para === yo || n.de === yo), '', true);
     return `<div class="box"><div class="hero">${divisaDe(yo)}<div><h2>Hola, ${TRATO[yo] || yo}</h2><small>${esc(fecha)}</small></div></div><div class="cita">«${FRASES[new Date().getDate() - 1]}»</div></div>
       ${jefe ? '' : misCitaciones() + semana()}
       ${oficial() ? '' : `<div class="box ${toca === yo && !parada ? 'tuyo' : ''}"><div class="r"><div class="t grande_"><b><span class="luz ${cabeza[0]}"></span>${cabeza[1]}</b><small>${cabeza[2]}</small></div><button class="btn2 pri" data-a="ir" data-v="${jefe ? 'gestion' : 'turnos'}">${jefe ? 'Gestionar' : toca === yo && !parada ? 'Elegir' : 'Ver turnos'}</button></div></div>`}
       <div class="g2">${tarjetas}</div>${extra}
-      <h6>TABLÓN DE AVISOS</h6>${caja((avisos || '<div class="r"><p class="mu">No hay avisos.</p></div>') + (jefe ? formNota('aviso', 'Escribe el aviso') : ''))}
+      <h6>TABLÓN DE AVISOS</h6>${caja((avisos || '<div class="r"><p class="mu">No hay avisos.</p></div>') + (jefe || oficial() ? formNota('aviso', 'Escribe el aviso') : ''))}
       ${jefe ? '' : `<h6>MI AGENDA</h6>${caja(postits(misNotas(), 'quitarnota') + formNota('mia', 'Escribe tu nota'))}<p class="mu">La agenda solo se guarda en este móvil. No escribas datos de terceros.</p>`}`;
   },
   turnos() {
-    if (oficial()) return (estadoAvisos !== 'ok' && bloqueAvisos() ? `<div class="card">${bloqueAvisos()}</div>` : '') + vistaHechos();
     const toca = leToca(), parada = !!estado.parada;
     const pestanas = `<div class="subp">${[['pend', 'Pendientes'], ['hechos', 'Realizados']].map(([k, n]) => `<button data-a="sub" data-sub="${k}" class="${subturnos === k ? 'activo' : ''}" aria-pressed="${subturnos === k}">${n}</button>`).join('')}</div>`;
-    if (subturnos === 'hechos') return pestanas + vistaHechos();
+    if (subturnos === 'hechos') return pestanas + vistaHechos() + (yo[0] === 'A' ? formSolicitud() : '');
     let h = pestanas;
     const cabeza = parada ? ['rojo', 'Elección parada', 'El inspector la reanudará. De momento no se puede elegir.']
       : toca === yo ? ['ok', 'Te toca elegir', `Coge un turno o renuncia.${plazo() ? ` Plazo: ${plazo()}.` : ''}`]
       : toca ? ['ok', `Ahora elige ${toca}`, plazo() ? `Plazo: ${plazo()}` : 'Reparto en marcha'] : ['gris', 'Reparto cerrado', 'No hay turnos por elegir'];
-    h += `<div class="box ${toca === yo && !parada ? 'tuyo' : ''}"><div class="r"><div class="t grande_"><b><span class="luz ${cabeza[0]}"></span>${cabeza[1]}</b><small>${cabeza[2]}</small></div>${toca === yo && !parada ? '<button class="btn2" data-a="pasar">Renuncio</button>' : ''}</div>${gestor() && EN_LINEA && toca && !parada ? `<div class="r"><button class="ancho" data-a="avisar">Volver a avisar a ${toca}</button></div>` : ''}</div>`;
+    h += `<div class="box ${toca === yo && !parada ? 'tuyo' : ''}"><div class="r"><div class="t grande_"><b><span class="luz ${cabeza[0]}"></span>${cabeza[1]}</b><small>${cabeza[2]}</small></div>${toca === yo && !parada ? '<button class="btn2" data-a="pasar">Renuncio</button>' : ''}</div>${manda() && EN_LINEA && toca && !parada ? `<div class="r"><button class="ancho" data-a="avisar">Volver a avisar a ${toca}</button></div>` : ''}</div>`;
     if (!gestor()) {
       const av = estadoAvisos === 'ok' ? '' : bloqueAvisos();
       if (av) h += `<div class="card">${av}</div>`;
     }
     const turno = ([id, o]) => {
-      const no = !o.agente && !gestor() ? motivo(estado, yo, o) : '';
+      const no = !o.agente && !gestor() && !oficial() ? motivo(estado, yo, o) : '';
       const d = new Date(o.fecha + 'T12:00');
       const wa = conIcono(o) ? `<a class="wa" target="_blank" rel="noopener" aria-label="Enviar por WhatsApp" href="https://wa.me/?text=${encodeURIComponent(mensajeElegido())}">${ICONO_WA}</a>` : '';
       const der = o.agente ? `${wa}<span class="pill ok">✓ ${esc(o.agente)}</span>`
@@ -670,7 +698,7 @@ const vistas = {
     const orden = ordenar(estado.puntos, estado.detalle), max = Math.max(...orden.map(a => estado.puntos[a]), 1);
     const podio = [1, 0, 2].map(i => `<div class="p${i + 1}${orden[i] === yo ? ' yo' : ''}"><em>${i + 1}</em><b>${orden[i]}</b><span>${num2(estado.puntos[orden[i]])}</span></div>`).join('');
     const resto = orden.slice(3).map((a, i) => `<div class="r ${a === yo ? 'mio' : ''}"><span class="n">${i + 4}</span><div class="t"><b>${a}${a === yo ? ' · tú' : ''}</b><div class="barrap"><i style="width:${estado.puntos[a] / max * 100}%"></i></div></div><b class="pts">${num2(estado.puntos[a])}</b></div>`).join('');
-    return `<h6>CLASIFICACIÓN DE LA BOLSA</h6><div class="podio">${podio}</div>${caja(resto)}${gestor() ? '' : miHistorial()}`;
+    return `<h6>CLASIFICACIÓN DE LA BOLSA</h6><div class="podio">${podio}</div>${caja(resto)}${gestor() || oficial() ? '' : miHistorial()}`;
   },
   cuadrante() {
     const n = new Date(mes.getFullYear(), mes.getMonth() + 1, 0).getDate();
@@ -714,10 +742,11 @@ const vistas = {
       ['Turno bloqueado', 'No se puede coger si estás ausente, si ya trabajas ese turno si ya doblas ese día o si no hay descanso (noche seguida de mañana). Mañana y noche del mismo día sí se puede, si no sales de noche esa mañana. El descanso solo lo puede saltar el inspector con autorización del jefe.'],
       ['Cuadrante', 'Los agentes solo lo consultan. Los turnos extra salen en rojo.'],
       ['Avisos', 'Actívalos en esta pantalla, en cada móvil. Al cerrar sesión dejan de llegar.']]))}
+    ${sec('organigrama', 'Organigrama', 'Mandos y grupos', organigrama())}
     ${sec('datos', 'Protección de datos', 'Qué se guarda y quién lo ve', '<p class="mu">Borrador pendiente de revisión por el Ayuntamiento.</p>' + lineas([
-      ['Qué se guarda', 'Número de agente (sin nombres ni teléfonos), cuadrante, citaciones (fecha, hora y juzgado), puntos, turnos extra, avisos del tablón, enlaces a documentos, precios y conceptos para los informes, historial de movimientos y el identificador de cada móvil con avisos.'],
+      ['Qué se guarda', 'Número de agente (sin nombres ni teléfonos), cuadrante, citaciones (fecha, hora y juzgado), prolongaciones y juicios comunicados (con el número de carta de SYSPOL), puntos, turnos extra, avisos del tablón, enlaces a documentos, precios y conceptos para los informes, historial de movimientos y el identificador de cada móvil con avisos.'],
       ['Salud', 'Al leer el cuadrante del Drive no se guardan los motivos de baja.'],
-      ['Quién lo ve', 'Solo las cuentas de la app. Cada agente ve su precio y sus conceptos; los precios de mandos y los conceptos de los demás solo los ve el inspector.'],
+      ['Quién lo ve', 'Solo las cuentas de la app. Cada agente ve su precio y sus conceptos; los precios de mandos y los conceptos de los demás solo los ven J-1, J-2 y, los días que tenga el mando, el oficial jefe accidental.'],
       ['Dónde está', 'En Firebase (Google), en servidores de Europa. Los avisos pasan por Cloudflare y van sin contenido.'],
       ['Mi agenda', 'Tus notas personales se quedan solo en tu móvil.']]))}
     ${jefe ? enlace('manual.pdf', 'Manual de mantenimiento', 'PDF') : ''}
@@ -735,6 +764,12 @@ const vistas = {
     };
     const d = detalles[desplegado];
     const panel = d ? `<div class="card"><b>${d[0]}</b>${d[1].join('') || `<p class="mu">${d[2]}</p>`}</div>` : '';
+    const globos = `<div class="box tira">${cifra(libres().length, 'Libres', 'libres')}${cifra(enTurnos().filter(([, o]) => o.agente).length, 'Cubiertos', 'cubiertos')}${cifra(toca || '—', 'Elige')}${cifra(fuera, 'Ausentes', 'ausentes')}</div>${panel}`;
+    const citar = '<h6>CITACIONES</h6>' + caja(plegable('citaciones', 'msg', 'Citaciones', 'Avisar a un agente y ver si la ha recibido', panelCitaciones()));
+    // Oficial sin mando: las cifras del servicio y las citaciones
+    if (!manda()) return globos + citar + (tramosDe(yo).length ? `<p class="mu">Jefatura accidental prevista: ${tramosDe(yo).map(textoTramo).join('; ')}.</p>` : '');
+    const jefe = gestor(), ver = html => jefe ? html : soloVer(html);
+    const cartel = jefe ? '' : `<div class="card"><b class="oro">★ Jefe accidental</b><div class="mu">Hasta el ${esc(finDe(tramosDe(yo)[0]))}. Los importes, solo para consultar.</div></div>`;
     const texto = toca ? `Bolsa de extras: ${toca}, te toca elegir. Quedan ${libres().length} turnos libres.` : 'Bolsa de extras: reparto cerrado.';
     const resumen = mensajeLibres();
     const control = `<div class="box"><div class="r"><div class="t grande_"><b><span class="luz ${parada ? 'rojo' : 'ok'}"></span>Elección ${parada ? 'parada' : 'en marcha'}</b><small>${parada ? 'Nadie puede elegir' : toca ? `Le toca a <em>${toca}</em>${plazo() ? ` · plazo ${plazo()}` : ''}` : 'Reparto cerrado'}</small></div>
@@ -749,23 +784,25 @@ const vistas = {
       <form id="orden"><label class="campo ancho"><span>Quién elige ahora</span><select name="agente">${ordenar(estado.puntos, estado.detalle).filter(a => !sinPuntos(estado, a)).map(a => `<option ${a === elige(estado) ? 'selected' : ''}>${a}</option>`).join('')}</select></label><button class="ancho">Dar el turno de elegir</button></form>${toca ? `<div class="linea"><p class="mu">Ahora elige <b>${toca}</b>. Tiene 24 horas; si no elige, salta solo.</p><div class="botones"><button data-a="saltar">Saltar el turno de ${toca}</button></div></div>` : ''}${estado.volver ? `<p class="mu">Después seguirá ${estado.volver}.</p>` : ''}`;
     // Conceptos añadidos a un funcionario
     const conceptos = formConcepto(hoy);
-    return control
-      + `<div class="box tira">${cifra(libres().length, 'Libres', 'libres')}${cifra(enTurnos().filter(([, o]) => o.agente).length, 'Cubiertos', 'cubiertos')}${cifra(toca || '—', 'Elige')}${cifra(fuera, 'Ausentes', 'ausentes')}</div>${panel}`
+    return cartel + control
+      + globos
       + apuntar
       + `<h6>OFERTAR UN TURNO</h6><div class="box pad"><form id="nueva"><input type="date" name="fecha" required><select name="turno">${Object.entries(TURNOS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><label class="campo ancho"><span>Motivo (solo lo ves tú)</span><input name="motivo" maxlength="80" placeholder="Fiestas, control…"></label><button class="pri ancho">Publicar turno</button></form></div>`
       + '<h6>TURNOS Y PUNTOS</h6>' + caja(plegable('lista', 'list', 'Turnos publicados', `${enTurnos().length} en total`, publicados)
         + plegable('adjudicar', 'user', 'Adjudicar turno y orden', 'Dar un turno o decidir quién elige', adjudicacion)
         + plegable('finales', 'star', 'Puntos finales del mes', 'Total de cada agente', seccionFinales())
-        + plegable('log', 'clk', 'Historial', 'Últimos movimientos', ((estado.log || []).map(l => `<div class="linea">${esc(l.texto)}<div class="mu">${new Date(l.t).toLocaleString('es-ES', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })}</div></div>`).join('') || '<p class="mu">Todavía no hay movimientos.</p>') + ((estado.log || []).length ? '<div class="botones"><button data-a="borrarlog">Borrar historial</button></div>' : '')))
-      + '<h6>IMPORTES</h6>' + caja(plegable('precios', 'euro', 'Precios', dato('tarifas')?.A ? 'Turno de 8 h · hora' : 'Sin poner: no se pueden sacar informes', panelPrecios())
-        + plegable('conceptos', 'mas', 'Añadir importe', 'Sale en su PDF, Word y Excel', conceptos)
-        + plegable('quitar', 'x', 'Corregir o eliminar importe', 'Corregir errores de meses sin cerrar', panelQuitar())
-        + plegable('revision', 'star', 'Visto bueno y cierre', 'Quién ha revisado y qué está cerrado', panelRevision()))
-      + '<h6>CITACIONES</h6>' + caja(plegable('citaciones', 'msg', 'Citaciones', 'Avisar a un agente y ver si la ha recibido', panelCitaciones()))
+        + plegable('log', 'clk', 'Historial', 'Últimos movimientos', ((estado.log || []).map(l => `<div class="linea">${esc(l.texto)}<div class="mu">${new Date(l.t).toLocaleString('es-ES', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })}</div></div>`).join('') || '<p class="mu">Todavía no hay movimientos.</p>') + (jefe && (estado.log || []).length ? '<div class="botones"><button data-a="borrarlog">Borrar historial</button></div>' : '')))
+      + '<h6>IMPORTES</h6>' + caja(panelSolicitudes()
+        + plegable('precios', 'euro', 'Precios', dato('tarifas')?.A ? 'Turno de 8 h · hora' : 'Sin poner: no se pueden sacar informes', ver(panelPrecios()))
+        + plegable('conceptos', 'mas', jefe ? 'Añadir importe' : 'Importes añadidos', 'Sale en su PDF, Word y Excel', ver(conceptos))
+        + plegable('quitar', 'x', jefe ? 'Corregir o eliminar importe' : 'Importes por funcionario', jefe ? 'Corregir errores de meses sin cerrar' : 'Solo consulta', ver(panelQuitar()))
+        + plegable('revision', 'star', 'Visto bueno y cierre', 'Quién ha revisado y qué está cerrado', ver(panelRevision())))
+      + citar
+      + (jefe ? '<h6>MANDO</h6>' + caja(plegable('accidental', 'user', 'Jefe accidental', 'Dar el mando a un oficial', panelMando())) : '')
       + '<h6>HERRAMIENTAS</h6>' + caja(plegable('avisos', 'msg', 'Avisos por WhatsApp', 'Mensaje ya escrito', `<p class="mu">${esc(texto)}</p><div class="botones"><a class="boton pri" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(texto)}">Avisar del turno</a><a class="boton" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(resumen)}">Enviar turnos libres</a></div>`)
         + (puedeCuadrante() ? plegable('excel', 'up', 'Importar cuadrante', 'Desde el Excel 7x7', `<p class="mu">Elige el archivo .xlsx. Sustituye las casillas de los días que traiga; los turnos asignados en la app se mantienen. No se guardan los motivos de baja.</p><input type="file" id="excel" accept=".xlsx">`) : '')
         + plegable('copia', 'dl', 'Copia de seguridad', 'Guardar los datos en un archivo', `<p class="mu">Incluye turnos, puntos, cuadrante, avisos, motivos, precios y conceptos. Tiene datos de los compañeros: guárdalo en el Drive oficial.</p><button class="pri" data-a="copia">Descargar copia</button>`)
-        + plegable('ajustes', 'set', 'Reparto y pruebas', 'Plazos y reinicio', `<div class="botones"><button data-a="primero">Empezar por el primero</button>${EN_LINEA ? '' : '<button data-a="reiniciar">Reiniciar demo</button>'}</div>`));
+        + (jefe ? plegable('ajustes', 'set', 'Reparto y pruebas', 'Plazos y reinicio', `<div class="botones"><button data-a="primero">Empezar por el primero</button>${EN_LINEA ? '' : '<button data-a="reiniciar">Reiniciar demo</button>'}</div>`) : ''));
   }
 };
 
@@ -773,6 +810,120 @@ const ICONO_WA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="curren
 const HORAS_WA = { TM:'06-14', TT:'14-22', TN:'22-06' };
 const fechaWa = f => `${['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'][new Date(f + 'T12:00').getDay()]} ${f.slice(8)}/${f.slice(5, 7)}`;
 const lineaWa = o => `▫️ ${fechaWa(o.fecha)} · *${o.turno}* (${HORAS_WA[o.turno]} h)`;
+
+// ---------- Organigrama ----------
+function organigrama() {
+  const nodo = (a, clase = '') => `<div class="on ${clase}">${divisa(a[0] === 'J', a[0] === 'O')}${a === 'J-1' ? distintivo : ''}<b>${a}</b></div>`;
+  const rama = (o, nombre, g) => `<div>${nodo(o, 'mando')}<i></i><small>${nombre}</small>${g.map(a => nodo(a)).join('<i></i>')}</div>`;
+  return `<div class="org">${nodo('J-1', 'mando')}<i></i>${nodo('J-2', 'mando')}<i></i><hr><div class="ramas">${rama('O-2', 'GRUPO 1', GRUPO1)}${rama('O-3', 'GRUPO 2', GRUPO2)}</div></div>`;
+}
+
+// ---------- Jefatura accidental ----------
+const dele = { quien:'O-2', mes:new Date(new Date().getFullYear(), new Date().getMonth(), 1), dias:new Set() };
+const MAX_TRAMOS = 6; // las reglas de Firebase comprueban estos tramos, uno a uno
+const medianoche = (f, mas = 0) => { const [a, m, d] = f.split('-').map(Number); return new Date(a, m - 1, d + mas).getTime(); };
+const fechaLarga = t => new Date(t).toLocaleDateString('es-ES', { day:'numeric', month:'long' });
+const finDe = x => `${fechaLarga(x.h - 1)} a las 23:59`;
+const textoTramo = x => fechaLarga(x.d) === fechaLarga(x.h - 1) ? `el ${fechaLarga(x.d)}` : `del ${fechaLarga(x.d)} al ${fechaLarga(x.h - 1)}`;
+const diasDe = x => { const l = []; for (let d = new Date(x.d); d.getTime() < x.h; d.setDate(d.getDate() + 1)) l.push(iso(d)); return l; };
+function aTramos(dias) {
+  const l = [];
+  for (const f of [...dias].sort()) {
+    const u = l[l.length - 1];
+    if (u && u.h === medianoche(f)) u.h = medianoche(f, 1); else l.push({ d:medianoche(f), h:medianoche(f, 1) });
+  }
+  return l;
+}
+const guardarTramos = (a, l) => ponerDato('accidental/' + clave(a), l.length ? Object.fromEntries(l.map((x, i) => ['r' + i, x])) : null);
+function panelMando() {
+  const y = dele.mes.getFullYear(), m = dele.mes.getMonth(), hoy = iso(new Date());
+  const hueco = (new Date(y, m, 1).getDay() + 6) % 7, dados = new Set(tramosDe(dele.quien).flatMap(diasDe));
+  const celdas = Array.from({ length:new Date(y, m + 1, 0).getDate() }, (_, i) => {
+    const f = iso(new Date(y, m, i + 1, 12));
+    return `<button type="button" data-a="ddia" data-f="${f}" class="${dele.dias.has(f) ? 'sel' : ''} ${dados.has(f) ? 'dado' : ''}" aria-pressed="${dele.dias.has(f)}" ${f < hoy || dados.has(f) ? 'disabled' : ''}>${i + 1}</button>`;
+  }).join('');
+  const n = dele.dias.size;
+  const dadosTodos = OFICIALES.flatMap(a => tramosDe(a).map(x => `<div class="fila linea"><div><b class="oro">${a}</b><div class="mu">${mayus(textoTramo(x))}${x.d <= Date.now() ? ' · ahora' : ''}</div></div><button type="button" data-a="dquitar" data-quien="${a}" data-d="${x.d}">Quitar</button></div>`));
+  return `<label class="campo ancho"><span>Oficial</span><select name="dquien" class="oro">${OFICIALES.map(a => `<option ${a === dele.quien ? 'selected' : ''}>${a}</option>`).join('')}</select></label>
+    <div class="calm"><div class="cab"><button type="button" data-a="dmes" data-n="-1" aria-label="Mes anterior">‹</button><b>${nombreMes(claveMes(new Date(y, m, 15)))}</b><button type="button" data-a="dmes" data-n="1" aria-label="Mes siguiente">›</button></div>
+    <div class="dias">${[...'LMXJVSD'].map(d => `<span>${d}</span>`).join('')}${'<span></span>'.repeat(hueco)}${celdas}</div></div>
+    <button type="button" class="pri ancho" data-a="ddar" ${n ? '' : 'disabled'}>Dar el mando${n ? ` (${n} ${n === 1 ? 'día' : 'días'})` : ''}</button>
+    <div class="linea"><p class="mu">Mandos accidentales dados</p>${dadosTodos.join('') || '<p class="mu">Ninguno.</p>'}</div>`;
+}
+function darMando() {
+  const a = dele.quien;
+  if (!dele.dias.size) return;
+  const tramos = aTramos(new Set([...tramosDe(a).flatMap(diasDe), ...dele.dias]));
+  if (tramos.length > MAX_TRAMOS) return alert(`Como máximo ${MAX_TRAMOS} tramos de días separados por oficial. Quita alguno o marca días seguidos.`);
+  confirmar(`¿Dar el mando accidental a ${a}?`, `${mayus(tramos.map(textoTramo).join('; '))}. Podrá gestionar la bolsa y consultar los importes. J-1 y J-2 no pierden nada.`, () => { dele.dias.clear(); guardarTramos(a, tramos); });
+}
+function quitarMando(a, d) {
+  const x = tramosDe(a).find(t => t.d === d);
+  if (x) confirmar(`¿Quitar el mando a ${a}?`, mayus(textoTramo(x)) + '.', () => guardarTramos(a, tramosDe(a).filter(t => t.d !== d)), 'Quitar', 'rojo');
+}
+// El jefe accidental ve los importes, pero sin formularios ni botones que cambien nada
+function soloVer(html) {
+  const t = document.createElement('template');
+  t.innerHTML = html;
+  t.content.querySelectorAll('form, ' + ['editarprecios', 'quitarconcepto', 'cerrarmes', 'reabrir', 'corregido', 'anular', 'recuperar', 'modificar'].map(a => `[data-a=${a}]`).join(', ')).forEach(x => x.remove());
+  return t.innerHTML;
+}
+
+// ---------- Prolongaciones y juicios que comunican los agentes ----------
+const sol = { concepto:'prol', min:'', fecha:'', carta:'' };
+const CONCEPTOS_SOL = ['prol', 'cj1', 'cj2', 'cj3'];
+const IMPORTES_SOL = k => k === 'prol' ? 'Prolongación de jornada' : IMPORTES[k][2];
+const solicitudes = a => (a ? [a] : AGENTES).flatMap(q => Object.entries(dato('solicitudes')?.[clave(q)] || {}).map(([id, x]) => ({ ...x, id, a:q }))).sort((x, y) => y.t - x.t);
+const detalleSol = x => `${IMPORTES_SOL(x.concepto)}${x.min ? ' · ' + duracion(x.min) : ''}`;
+function formSolicitud() {
+  const mias = solicitudes(yo).slice(0, 10);
+  const html = `<form id="solicitud"><label class="campo ancho"><span>Concepto</span><select name="concepto">${CONCEPTOS_SOL.map(k => `<option value="${k}" ${k === sol.concepto ? 'selected' : ''}>${IMPORTES_SOL(k)}</option>`).join('')}</select></label>
+    ${sol.concepto === 'prol' ? `<label class="campo ancho"><span>Duración</span><select name="min"><option value="">Elige duración</option>${Array.from({ length:16 }, (_, i) => (i + 1) * 30).map(v => `<option value="${v}" ${String(v) === String(sol.min) ? 'selected' : ''}>${duracion(v)}</option>`).join('')}</select></label>` : ''}
+    <label class="campo ancho"><span>Día</span><input type="date" name="fecha" max="${iso(new Date())}" value="${sol.fecha}"></label>
+    <label class="campo ancho"><span>N.º de carta SYSPOL</span><input name="carta" maxlength="30" value="${esc(sol.carta)}" placeholder="Número de la carta" autocomplete="off"></label>
+    <button class="pri ancho">Enviar a Jefatura</button></form>`
+    + mias.map(x => `<div class="fila linea"><div><b>${detalleSol(x)}</b><div class="mu">${esc(dia(x.fecha))} · carta ${esc(x.carta)}</div></div><span class="estado ${x.estado === 'aceptada' ? 'ok' : x.estado === 'rechazada' ? 'no' : ''}">${mayus(x.estado)}</span></div>`).join('');
+  return caja(plegable('solicitud', 'mas', 'Comunicar prolongación o juicio', 'Se envía a Jefatura', html));
+}
+async function enviarSolicitud(f) {
+  Object.assign(sol, f);
+  const prol = f.concepto === 'prol', carta = (f.carta || '').trim();
+  if (prol && !+f.min) return alert('Elige la duración.');
+  if (!f.fecha || f.fecha > iso(new Date())) return alert('Elige el día en que se hizo.');
+  if (!carta) return alert('Anota el número de carta de SYSPOL.');
+  confirmar('¿Enviar a Jefatura?', `${IMPORTES_SOL(f.concepto)}${prol ? ' · ' + duracion(+f.min) : ''} · ${dia(f.fecha)} · carta ${carta}`, async () => {
+    const quien = yo;
+    Object.assign(sol, { concepto:'prol', min:'', fecha:'', carta:'' });
+    document.activeElement?.blur();
+    await ponerDato(`solicitudes/${clave(quien)}/s${Date.now()}`, { concepto:f.concepto, fecha:f.fecha, carta, t:Date.now(), estado:'pendiente', ...(prol ? { min:+f.min } : {}) });
+    if (!EN_LINEA) return;
+    await ponerDato('aviso/solicitud', Date.now());
+    avisar?.('INSPECTOR'); avisar?.('J1');
+  });
+}
+function panelSolicitudes() {
+  const l = solicitudes().filter(x => x.estado === 'pendiente');
+  const html = l.map(x => `<div class="linea"><div><b>${x.a}</b> · ${detalleSol(x)}<div class="mu">${esc(dia(x.fecha))} · carta SYSPOL ${esc(x.carta)}</div></div>
+    ${gestor() ? `${x.concepto === 'prol' ? `<label class="campo ancho"><span>Tipo de hora</span><select id="tipo_${esc(x.id)}">${TIPOS.map((t, i) => `<option value="${i}">${t}</option>`).join('')}</select></label>` : ''}
+    <div class="botones"><button data-a="rechazarsol" data-quien="${x.a}" data-id="${esc(x.id)}">Rechazar</button><button class="pri" data-a="aceptarsol" data-quien="${x.a}" data-id="${esc(x.id)}">Aceptar</button></div>` : ''}</div>`).join('') || '<p class="mu">No hay nada pendiente.</p>';
+  return plegable('solicitudes', 'clk', 'Prolongaciones y juicios', l.length ? `${l.length} ${l.length === 1 ? 'pendiente' : 'pendientes'} de revisar` : 'Sin pendientes', html);
+}
+function resolverSolicitud(quien, id, acepta) {
+  if (!gestor()) return;
+  const x = solicitudes(quien).find(y => y.id === id);
+  if (!x || x.estado !== 'pendiente') return;
+  const marcar = estado_ => ponerDato(`solicitudes/${clave(quien)}/${id}/estado`, estado_);
+  if (!acepta) return confirmar(`¿Rechazar lo de ${quien}?`, `${detalleSol(x)} · ${dia(x.fecha)}`, () => marcar('rechazada'), 'Rechazar', 'rojo');
+  const prol = x.concepto === 'prol', tipo = prol ? +document.getElementById('tipo_' + id).value : 0;
+  const importe = prol ? (precioDe(quien) ? redondo(horaDe(quien, tipo), x.min) : 0) : importeDe(x.concepto);
+  if (!(importe > 0)) return alert('Faltan los precios en Precios.');
+  if (bloqueadoMes(quien, x.fecha)) return;
+  confirmar(`¿Aceptar lo de ${quien}?`, `${detalleSol(x)}${prol ? ' · ' + TIPOS[tipo].toLowerCase() : ''} · ${dia(x.fecha)} · ${num2(importe)} €`, () => {
+    tocado(quien, x.fecha.slice(0, 7));
+    ponerDato(`conceptos/${clave(quien)}/c${Date.now()}`, { fecha:x.fecha, texto:IMPORTES_SOL(x.concepto), importe, carta:x.carta, ...(prol ? { tipo, min:x.min, hora:horaDe(quien, tipo) } : {}) });
+    marcar('aceptada');
+  });
+}
 
 // Divisa de la Policía Local CV (inspector: dos barras; agente: solo escudo), con el escudo de San Miguel
 const divisa = (insp, ofi) => `<svg class="divisa" viewBox="0 0 115 67" role="img" aria-label="Divisa de ${insp ? 'inspector' : ofi ? 'oficial' : 'agente'}"><rect x="2" y="2" width="111" height="63" fill="#262c55" stroke="#ffe01b" stroke-width="4"/>${insp ? '<path fill="#ffe01b" d="M8 6h8v55H8zM19 6h8v55h-8z"/>' : ofi ? '<path fill="#ffe01b" d="M8 6h8v55H8z"/>' : ''}<image href="escudo.png" x="${insp || ofi ? 58 : 31.5}" y="8" width="52" height="51"/></svg>`;
@@ -1314,16 +1465,16 @@ function pintar() {
   if (!estado) return;
   porMes.clear();
   // El móvil del inspector apunta si está parada, para saber qué aviso mostrar
-  if (EN_LINEA && gestor() && 'caches' in window) caches.open('avisos-rol').then(c => c.put('./parada', new Response(estado.parada ? '1' : '')));
+  if (EN_LINEA && manda() && 'caches' in window) caches.open('avisos-rol').then(c => c.put('./parada', new Response(estado.parada ? '1' : '')));
   $('#yo').hidden = EN_LINEA;
   // No repintar mientras alguien está rellenando un formulario
   const escribiendo = document.activeElement?.matches?.('#vista input, #vista select, #vista textarea') || (vista === 'gestion' && ($('#finales')?.dataset.sucio || (editaPrecios && $('#precios'))));
   const pest = document.querySelector('nav [data-v=gestion]');
-  pest.hidden = !gestor(); pest.style.display = gestor() ? '' : 'none';
-  if (vista === 'gestion' && !gestor()) vista = 'turnos';
+  const conGestion = gestor() || oficial();
+  pest.hidden = !conGestion; pest.style.display = conGestion ? '' : 'none';
+  if (vista === 'gestion' && !conGestion) vista = 'turnos';
   const puntos_ = document.querySelector('nav [data-v=clasif]');
-  puntos_.hidden = oficial(); puntos_.style.display = oficial() ? 'none' : '';
-  if (vista === 'clasif' && oficial()) vista = 'inicio';
+  puntos_.hidden = false; puntos_.style.display = '';
   const caja = $('.tabla'), x = caja?.scrollLeft, y = caja?.scrollTop;
   if (!escribiendo) $('#vista').innerHTML = vistas[vista]();
   if (caja && $('.tabla')) { $('.tabla').scrollLeft = x; $('.tabla').scrollTop = y; }
@@ -1364,11 +1515,24 @@ function notificaciones() {
     }
     if (estado.parada && libres().length) mete('parada:' + estado.parada, 'Elección parada', `Turnos libres: ${libres().length}. Pulsa Inicio en Gestión.`, estado.parada);
     for (const [id, o] of porApuntar()) mete(`apu:${id}:${o.agente}`, 'Turno por apuntar en el Drive', `${o.agente} · ${turnoDe(o)}`);
+    for (const x of solicitudes().filter(x => x.estado === 'pendiente')) mete('sol:' + x.id, `${x.a} comunica ${x.concepto === 'prol' ? 'una prolongación' : 'un juicio'}`, 'Acéptalo o recházalo en Gestión.', x.t);
   } else if (LECTORES.includes(yo)) {
     if (!estado.parada && leToca() === yo) mete('turno:' + estado.desde, 'Te toca elegir turno', `Turnos libres: ${libres().length}${plazo() ? ` · plazo ${plazo()}` : ''}`, estado.desde);
     for (const c of citacionesDe(yo)) if (!c.recibido && c.fecha >= iso(new Date())) mete('cit:' + c.id, 'Nueva citación', `${cuando(c)} · pulsa Recibido en Inicio`, c.t);
-    for (const n of estado.avisos || []) if ((!n.para || n.para === yo) && !leidosDe(n.id)[clave(yo)]) mete('nota:' + n.id, `Aviso de ${n.de || 'la jefatura'} en el tablón`, n.texto, +n.id.slice(1) || 0);
+    for (const n of estado.avisos || []) if ((!n.para || n.para === yo) && n.de !== yo && !leidosDe(n.id)[clave(yo)]) mete('nota:' + n.id, `Aviso de ${n.de || 'la jefatura'} en el tablón`, n.texto, +n.id.slice(1) || 0);
     resumenDe(yo);
+    for (const x of solicitudes(yo).filter(x => x.estado !== 'pendiente')) mete(`solr:${x.id}:${x.estado}`, `Jefatura: ${x.estado}`, `${IMPORTES_SOL(x.concepto)} · ${dia(x.fecha)}`, x.t);
+    if (oficial()) {
+      for (const n of estado.avisos || []) {
+        const l_ = leidosDe(n.id), quienes = n.para ? [n.para] : lectoresDe(n);
+        if (n.de === yo && quienes.every(a => l_[clave(a)])) mete('leido:' + n.id, n.para ? `${n.para} ha leído tu post-it` : 'Todos han leído tu post-it', n.texto, Math.max(...quienes.map(a => l_[clave(a)])));
+      }
+      if (accidental()) {
+        mete('mando:' + tramosDe(yo)[0].d, 'Tienes el mando accidental', `Hasta el ${finDe(tramosDe(yo)[0])}.`, tramosDe(yo)[0].d);
+        if (estado.parada && libres().length) mete('parada:' + estado.parada, 'Elección parada', `Turnos libres: ${libres().length}. Pulsa Inicio en Gestión.`, estado.parada);
+        for (const [id, o] of porApuntar()) mete(`apu:${id}:${o.agente}`, 'Turno por apuntar en el Drive', `${o.agente} · ${turnoDe(o)}`);
+      }
+    }
   }
   return l.sort((a, b) => b.t - a.t);
 }
@@ -1769,16 +1933,16 @@ $('#vista').onclick = async e => {
   if (!t) return;
   const { a, id } = t.dataset;
   if (a === 'detalle') { desplegado = desplegado === t.dataset.k ? '' : t.dataset.k; return pintar(); }
-  if (a === 'parar' && gestor()) return confirmar('¿Parar la elección de turnos?', 'Nadie podrá elegir hasta que pulses Inicio.', () => guardar(est => { est.parada = Date.now(); anota(est, 'Elección de turnos parada'); }), '■ Parar', 'rojo');
-  if (a === 'reanudar' && gestor()) return confirmar('¿Reanudar la elección?', leToca() ? `Le vuelve a tocar a ${leToca()}. Le quedan ${textoHoras(864e5 - consumido(estado))}.` : 'No hay turnos pendientes de elegir.', () => guardar(est => { est.desde = Date.now() - consumido(est); est.parada = 0; anota(est, 'Elección de turnos reanudada'); }), '▶ Reanudar', 'verde');
-  if (a === 'comprobar' && gestor()) return t.dataset.p === 'anio' ? comprobar(String(new Date().getFullYear())) : elegirMes();
+  if (a === 'parar' && manda()) return confirmar('¿Parar la elección de turnos?', 'Nadie podrá elegir hasta que pulses Inicio.', () => guardar(est => { est.parada = Date.now(); anota(est, 'Elección de turnos parada'); }), '■ Parar', 'rojo');
+  if (a === 'reanudar' && manda()) return confirmar('¿Reanudar la elección?', leToca() ? `Le vuelve a tocar a ${leToca()}. Le quedan ${textoHoras(864e5 - consumido(estado))}.` : 'No hay turnos pendientes de elegir.', () => guardar(est => { est.desde = Date.now() - consumido(est); est.parada = 0; anota(est, 'Elección de turnos reanudada'); }), '▶ Reanudar', 'verde');
+  if (a === 'comprobar' && manda()) return t.dataset.p === 'anio' ? comprobar(String(new Date().getFullYear())) : elegirMes();
   if (a === 'quitarconcepto' && gestor()) {
     const { quien, fecha, texto } = t.dataset;
     if (bloqueadoMes(quien, fecha)) return;
     return confirmar('¿Quitar este concepto?', texto, () => { tocado(quien, fecha.slice(0, 7)); ponerDato(`conceptos/${clave(quien)}/${id}`, null); });
   }
   if (a === 'recibido' && !gestor()) return ponerDato(`citaciones/${clave(yo)}/${id}/recibido`, Date.now());
-  if (a === 'quitarcitacion' && gestor()) return confirmar('¿Quitar esta citación?', t.dataset.texto, () => ponerDato(`citaciones/${clave(t.dataset.quien)}/${id}`, null), 'Quitar', 'rojo');
+  if (a === 'quitarcitacion' && (gestor() || oficial())) return confirmar('¿Quitar esta citación?', t.dataset.texto, () => ponerDato(`citaciones/${clave(t.dataset.quien)}/${id}`, null), 'Quitar', 'rojo');
   if (a === 'letra') { escribir('letra', String(((+leer('letra') || 0) + 1) % LETRAS.length)); ponLetra(); return pintar(); }
   if (a === 'instalar') return instalar();
   if (a === 'probaraviso') {
@@ -1812,7 +1976,7 @@ $('#vista').onclick = async e => {
   if (a === 'festivos') { verFestivos = !verFestivos; return pintar(); }
   if (a === 'sub') { subturnos = t.dataset.sub; return pintar(); }
   if (a === 'pdf' || a === 'word' || a === 'excel') return informe(a, t.dataset.p);
-  if (a === 'copia' && gestor()) return entregar(`Copia bolsa ${iso(new Date())}.json`, JSON.stringify({ ...estado, motivos:EN_LINEA ? motivos : estado.motivos, ...(EN_LINEA ? extra : {}) }, null, 1), 'application/json');
+  if (a === 'copia' && manda()) return entregar(`Copia bolsa ${iso(new Date())}.json`, JSON.stringify({ ...estado, motivos:EN_LINEA ? motivos : estado.motivos, ...(EN_LINEA ? extra : {}) }, null, 1), 'application/json');
   if (a === 'quitarhecho' && gestor()) {
     const o = estado.ofertas?.[id];
     if (o) confirmar('¿Quitar este turno del registro?', `${o.agente} · ${TURNOS[o.turno]} · ${dia(o.fecha)}. Solo si no llegó a hacerse.`, () => guardar(est => {
@@ -1836,12 +2000,17 @@ $('#vista').onclick = async e => {
   if (a === 'ir') { vista = t.dataset.v; multi = false; marcadas.clear(); pintar(); scrollTo(0, 0); }
   if (a === 'quitarnota') { guardarNotas(misNotas().filter(n => n.id !== id)); pintar(); }
   if (a === 'leido' && !gestor()) return marcarLeido(id);
-  if (a === 'editaraviso' && gestor()) return editarAviso(id);
-  if (a === 'quitaraviso' && gestor()) return confirmar('¿Quitar este post-it?', 'Desaparece para los mandos y para los agentes.', async () => { await guardar(est => { est.avisos = (est.avisos || []).filter(n => n.id !== id); }); ponerDato(`leidos/${id}`, null); }, 'Quitar', 'rojo');
+  if (a === 'aceptarsol' || a === 'rechazarsol') return resolverSolicitud(t.dataset.quien, id, a === 'aceptarsol');
+  if (a === 'dmes') { dele.mes = new Date(dele.mes.getFullYear(), dele.mes.getMonth() + +t.dataset.n, 1); return pintar(); }
+  if (a === 'ddia') { dele.dias.has(t.dataset.f) ? dele.dias.delete(t.dataset.f) : dele.dias.add(t.dataset.f); return pintar(); }
+  if (a === 'ddar' && gestor()) return darMando();
+  if (a === 'dquitar' && gestor()) return quitarMando(t.dataset.quien, +t.dataset.d);
+  if (a === 'editaraviso') return editarAviso(id);
+  if (a === 'quitaraviso') return confirmar('¿Quitar este post-it?', 'Desaparece para los mandos y para los agentes.', async () => { const sin = l => l.filter(n => n.id !== id); await (avisosDirectos && oficial() && !accidental() ? avisosDirectos(sin) : guardar(est => { est.avisos = sin(est.avisos || []); })); ponerDato(`leidos/${id}`, null); }, 'Quitar', 'rojo');
   if (a === 'mes') { mes = new Date(mes.getFullYear(), mes.getMonth() + Number(t.dataset.n), 1); pintar(); }
   if (a === 'elegir') confirmarEleccion(id);
   if (a === 'pasar') pasar(yo);
-  if (a === 'saltar' && gestor()) {
+  if (a === 'saltar' && manda()) {
     const quien = leToca();
     if (quien) confirmar(`¿Saltar el turno de ${quien}?`, 'Pasa a elegir el siguiente de la lista.', () => pasar(quien, true));
   }
@@ -1910,6 +2079,12 @@ $('#vista').onchange = async e => {
     delete frm.dataset.sucio;
     return;
   }
+  if (e.target.closest('#solicitud')) {
+    sol[e.target.name] = e.target.value;
+    if (e.target.name === 'concepto') { document.activeElement.blur(); pintar(); }
+    return;
+  }
+  if (e.target.name === 'dquien') { dele.quien = e.target.value; dele.dias.clear(); document.activeElement.blur(); return pintar(); }
   if (e.target.closest('#adjudicar')) {
     const campo = { agente:'quien', libre:'id', modo:'modo', fecha:'fecha', turno:'turno' }[e.target.name];
     adj[campo] = e.target.value;
@@ -1944,6 +2119,7 @@ $('#vista').onsubmit = e => {
   // Puntos finales: si hay un dato mal, no se borra lo escrito
   if (form.id === 'finales') return guardarFinales(form, f);
   if (form.id === 'precios') return guardarPrecios(form, f);
+  if (form.id === 'solicitud') return enviarSolicitud(f);
   if (form.id === 'adjudicar') return enviarAdjudicar();
   document.activeElement.blur();
   delete form.dataset.sucio;
@@ -1974,12 +2150,12 @@ $('#vista').onsubmit = e => {
     confirmar(f.concepto === 'prol' ? '¿Añadir esta prolongación?' : '¿Añadir este concepto?', detalle,
       () => { tocado(quien, mes); ponerDato(`conceptos/${clave(quien)}/c${Date.now()}`, dato_); fc.importe = null; fc.texto = ''; });
   }
-  if (form.id === 'citacion' && gestor()) {
+  if (form.id === 'citacion' && (gestor() || oficial())) {
     const { agente, fecha, hora } = f, juzgado = f.juzgado.trim();
     if (!agente || !fecha || !hora || !juzgado) return;
     confirmar(`¿Enviar la citación a ${agente}?`, `${juzgado} · ${fecha.split('-').reverse().join('/')} a las ${hora}`, async () => {
       form.reset();
-      await ponerDato(`citaciones/${clave(agente)}/z${Date.now()}`, { fecha, hora, juzgado, de:JEFES[yo], t:Date.now() });
+      await ponerDato(`citaciones/${clave(agente)}/z${Date.now()}`, { fecha, hora, juzgado, de:firma(), t:Date.now() });
       if (!avisarCitacion) return;
       try { if (!(await avisarCitacion(agente) > 0)) alert(`${agente} no tiene avisos activados en el móvil: la verá al abrir la app.`); }
       catch (err) { console.error(err); alert('No se ha podido enviar la notificación. La verá al abrir la app.'); }
@@ -1994,7 +2170,7 @@ $('#vista').onsubmit = e => {
     const nota = { id:'p' + Date.now(), texto:f.texto.trim(), fecha:f.fecha || '' };
     if (!nota.texto) return;
     if (form.dataset.tipo === 'mia') { guardarNotas([...misNotas(), nota]); pintar(); }
-    else { form.reset(); publicarNota({ ...nota, de:JEFES[yo], para:f.para || '' }); }
+    else { form.reset(); publicarNota({ ...nota, de:firma(), para:f.para || '' }); }
   }
 };
 

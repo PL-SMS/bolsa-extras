@@ -304,3 +304,21 @@ details.quien[open]>summary::after{content:'▴'}
 .quien small{font-size:11px;font-weight:600;color:var(--mu);margin-left:6px}
 .opc.dos{grid-template-columns:1fr 1fr;margin:0}
 details.quien>summary::before{content:none}details.quien>summary{text-align:left}details.quien>summary::after{margin-left:auto}
+
+/* Organigrama */
+.org{text-align:center;padding-top:10px}.org .on{display:flex;flex-direction:column;align-items:center;gap:3px}
+.org .on b{font-size:14px}.org .on.mando b{color:var(--oro)}
+.org .divisa{width:72px;height:42px;margin:0}.org .mando .divisa{width:86px;height:50px}.org .jefatura{width:70px;height:31px}
+.org i{display:block;width:2px;height:14px;background:var(--oro);margin:3px auto}
+.org hr{border:0;height:2px;background:var(--oro);margin:0 25%}
+.org .ramas{display:grid;grid-template-columns:1fr 1fr}.org .ramas>div>.mando{padding-top:8px;position:relative}
+.org .ramas>div>.mando::before{content:'';position:absolute;top:0;left:50%;width:2px;height:8px;background:var(--oro)}
+.org small{display:block;font-size:11px;font-weight:800;letter-spacing:.14em;color:var(--mu);margin-bottom:8px}
+/* Jefe accidental: calendario de varios días */
+.calm{flex:1 0 100%}.calm .cab{display:flex;justify-content:space-between;align-items:center;margin:4px 0}
+.calm .dias{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin:8px 0 10px;text-align:center}
+.calm .dias span{font-size:11px;color:var(--mu)}.calm .dias button{padding:8px 0;font-size:14px;border-radius:10px}
+.calm .dias button.sel{background:linear-gradient(#f4d488,#cfa23f);color:#1a1405;font-weight:800;border-color:var(--oro)}
+.calm .dias button.dado{border-color:var(--oro);color:var(--oro);opacity:1}
+.calm .dias button:disabled:not(.dado){opacity:.35}
+#solicitud{display:flex;flex-wrap:wrap;gap:8px}.estado.no{color:#ff6b7f}
