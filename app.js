@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
 const GRUPO2 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
-const VERSION = '6.17';
+const VERSION = '6.18';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -89,8 +89,16 @@ const pasado = o => EN_LINEA && o.fecha < iso(new Date());
 // Los turnos ya pasados no salen en las listas; se conservan guardados y en el cuadrante
 const vigentes = () => lista().filter(([, o]) => !pasado(o));
 const libres = () => vigentes().filter(([, o]) => !o.agente);
-const abierta = () => libres().length > 0 && estado.pasadas < AGENTES.length;
-const leToca = () => abierta() ? ordenar(estado.puntos, estado.detalle)[estado.turno % AGENTES.length] : '';
+// Con 0 puntos no se entra en el turno: la rotación lo salta sola (si todos están a 0, no se salta a nadie)
+const sinPuntos = (e, a) => !(e.puntos[a] > 0) && AGENTES.some(b => e.puntos[b] > 0);
+const activos = e => AGENTES.filter(a => !sinPuntos(e, a)).length;
+function elige(e) {
+  const orden = ordenar(e.puntos, e.detalle), n = orden.length;
+  for (let i = 0; i < n; i++) { const a = orden[(e.turno + i) % n]; if (!sinPuntos(e, a)) return a; }
+  return orden[e.turno % n];
+}
+const abierta = () => libres().length > 0 && estado.pasadas < activos(estado);
+const leToca = () => abierta() ? elige(estado) : '';
 const dia = f => new Date(f + 'T12:00').toLocaleDateString('es-ES', { weekday:'long', day:'numeric', month:'short' });
 
 // ---------- Por qué un agente no puede coger un turno ('' si puede) ----------
@@ -272,7 +280,7 @@ async function conectar() {
       if (e.parada) return '';
       const hoy = iso(new Date());
       const quedan = Object.values(e.ofertas || {}).some(o => !o.agente && o.fecha >= hoy);
-      return quedan && e.pasadas < AGENTES.length ? ordenar(e.puntos, e.detalle)[e.turno % AGENTES.length] : '';
+      return quedan && e.pasadas < activos(e) ? elige(e) : '';
     };
     // A quién le toca, esté o no parada la elección (para contar sus 24 horas)
     const sigue = e => aQuien({ ...e, parada:0 });
@@ -343,7 +351,7 @@ async function conectar() {
 // Si alguien está repitiendo porque le liberaron un turno, después se sigue por donde iba la ronda
 function avanzar(e) {
   if (e.volver) { e.turno = ordenar(e.puntos, e.detalle).indexOf(e.volver); e.volver = ''; }
-  else e.turno = (e.turno + 1) % AGENTES.length;
+  else e.turno = (ordenar(e.puntos, e.detalle).indexOf(elige(e)) + 1) % AGENTES.length;
 }
 // Solo el inspector: liberar un turno (vuelve a elegir quien lo tenía), adjudicarlo y decidir quién elige
 function liberar(id) {
@@ -354,8 +362,8 @@ function liberar(id) {
     if (!x?.agente) return false;
     const quien = x.agente, orden = ordenar(e.puntos, e.detalle);
     x.agente = ''; x.apuntado = ''; e.pasadas = 0;
-    if (AGENTES.includes(quien) && orden[e.turno] !== quien) {
-      e.volver = e.volver || orden[e.turno];
+    if (AGENTES.includes(quien) && !sinPuntos(e, quien) && elige(e) !== quien) {
+      e.volver = e.volver || elige(e);
       e.turno = orden.indexOf(quien);
       if (e.volver === quien) e.volver = '';
     }
@@ -367,7 +375,7 @@ const adjudicar = (id, quien, autorizado) => guardar(e => {
   if (!o || o.agente || motivo(e, quien, o, autorizado)) return false;
   const sinDescanso = descanso(e, quien, o);
   o.agente = quien; e.pasadas = 0;
-  if (ordenar(e.puntos, e.detalle)[e.turno] === quien) avanzar(e);
+  if (elige(e) === quien) avanzar(e);
   anota(e, `Inspector adjudica a ${quien} ${TURNOS[o.turno].toLowerCase()} del ${dia(o.fecha)}${sinDescanso ? ' (sin descanso, con autorización)' : ''}`);
 });
 const darTurno = quien => guardar(e => {
@@ -405,7 +413,7 @@ function tarjetaPendientes() {
 
 const elegirTurno = id => guardar(e => {
   const o = e.ofertas?.[id];
-  if (e.parada || !o || o.agente || pasado(o) || ordenar(e.puntos, e.detalle)[e.turno] !== yo) return false;
+  if (e.parada || !o || o.agente || pasado(o) || elige(e) !== yo) return false;
   if (motivo(e, yo, o)) return false;
   o.agente = yo; e.pasadas = 0; avanzar(e);
   anota(e, `${yo} coge ${TURNOS[o.turno].toLowerCase()} del ${dia(o.fecha)}`);
@@ -414,7 +422,7 @@ const elegir = async id => { const r = await elegirTurno(id); if (r?.committed) 
 
 const pasar = (quien, saltado) => guardar(e => {
   if (e.parada && !saltado) return false;
-  if (ordenar(e.puntos, e.detalle)[e.turno] !== quien) return false;
+  if (elige(e) !== quien) return false;
   e.pasadas++; avanzar(e);
   anota(e, saltado ? `Inspector salta el turno de ${quien}` : `${quien} pasa turno`);
 });
@@ -655,7 +663,7 @@ const vistas = {
     ${EN_LINEA ? `<h3>Mi cuenta</h3>${fila('Cambiar contraseña', 'Mínimo 6 caracteres', 'clave')}` : ''}
     <h3>Este móvil</h3>${EN_LINEA ? avisos : ''}${fila('Probar aviso', 'Manda una notificación a este móvil', 'probaraviso')}${fila('Tamaño de letra', 'Normal · Grande · Muy grande', 'letra', letra()[0] + ' ›')}${fila('Actualizar la app', `Versión ${VERSION}`, 'actualizar')}${fila('Instalar en el móvil', 'Cómo ponerla en la pantalla de inicio', 'instalar')}
     <h3>Ayuda</h3>${enlace(yo === 'J1' ? 'manual-jefe.pdf' : jefe ? 'manual-inspector.pdf' : 'manual-agente.pdf', 'Manual de uso', jefe ? TRATO[yo] : 'Agente')}${sec('ayuda', 'Cómo funciona', 'Turnos, puntos y avisos', lineas([
-      ['Quién elige', 'Primero quien tiene más puntos. A igualdad, el número de agente más bajo.'],
+      ['Quién elige', 'Primero quien tiene más puntos. A igualdad, el número de agente más bajo. Quien tiene 0 puntos no entra en el turno: se salta solo.'],
       ['Cuando te toca', 'Pulsa «Me lo quedo» y Aceptar, o «Renuncio esta vez» para que pase al siguiente. Tienes 24 horas para elegir. Si no contestas, a las 24 horas pasa solo al siguiente, sea la hora y el día que sea. Si la elección se para, el reloj se detiene y sigue donde estaba al reanudar. Si la elección está parada, nadie puede elegir hasta que se reanude.'],
       ['Turno bloqueado', 'No se puede coger si estás ausente, si ya trabajas ese turno si ya doblas ese día o si no hay descanso (noche seguida de mañana). Mañana y noche del mismo día sí se puede, si no sales de noche esa mañana. El descanso solo lo puede saltar el inspector con autorización del jefe.'],
       ['Cuadrante', 'Los agentes solo lo consultan. Los turnos extra salen en rojo.'],
@@ -693,7 +701,7 @@ const vistas = {
     const publicados = vigentes().map(([id, o]) => `<div class="fila linea"><div>${esc(dia(o.fecha))}<div class="mu">${TURNOS[o.turno]} · ${o.agente || 'libre'}</div>${especial(o)}${porque(id)}</div><div>${o.agente ? `<button data-a="soltar" data-id="${esc(id)}">Liberar</button> ` : ''}<button data-a="borrar" data-id="${esc(id)}" aria-label="Borrar turno">Borrar</button></div></div>`).join('') || '<p class="mu">No hay turnos.</p>';
     const adj = `<form id="adjudicar"><label class="campo ancho"><span>Turno libre</span><select name="libre" required>${libres().map(([id, o]) => `<option value="${esc(id)}" ${id === paraAdjudicar ? 'selected' : ''}>${esc(dia(o.fecha))} · ${TURNOS[o.turno]}</option>`).join('') || '<option value="">No hay turnos libres</option>'}</select></label>
       <label class="campo ancho"><span>Para</span><select name="agente" required>${opcionesAgente(estado.ofertas?.[paraAdjudicar] || libres()[0]?.[1])}</select></label><button class="pri ancho">Adjudicar</button></form>
-      <form id="orden"><label class="campo ancho"><span>Quién elige ahora</span><select name="agente">${ordenar(estado.puntos, estado.detalle).map(a => `<option ${a === (leToca() || ordenar(estado.puntos, estado.detalle)[estado.turno]) ? 'selected' : ''}>${a}</option>`).join('')}</select></label><button class="ancho">Dar el turno de elegir</button></form>${toca ? `<div class="linea"><p class="mu">Ahora elige <b>${toca}</b>. Tiene 24 horas; si no elige, salta solo.</p><div class="botones"><button data-a="saltar">Saltar el turno de ${toca}</button></div></div>` : ''}${estado.volver ? `<p class="mu">Después seguirá ${estado.volver}.</p>` : ''}`;
+      <form id="orden"><label class="campo ancho"><span>Quién elige ahora</span><select name="agente">${ordenar(estado.puntos, estado.detalle).filter(a => !sinPuntos(estado, a)).map(a => `<option ${a === elige(estado) ? 'selected' : ''}>${a}</option>`).join('')}</select></label><button class="ancho">Dar el turno de elegir</button></form>${toca ? `<div class="linea"><p class="mu">Ahora elige <b>${toca}</b>. Tiene 24 horas; si no elige, salta solo.</p><div class="botones"><button data-a="saltar">Saltar el turno de ${toca}</button></div></div>` : ''}${estado.volver ? `<p class="mu">Después seguirá ${estado.volver}.</p>` : ''}`;
     // Conceptos añadidos a un funcionario
     const conceptos = formConcepto(hoy);
     return control
@@ -781,10 +789,10 @@ async function guardarFinales(form, f) {
   delete form.dataset.sucio;
   mesPuntos = mesVisto = mes;
   const r = await guardar(est => {
-    const actual = ordenar(est.puntos, est.detalle)[est.turno];
+    const actual = elige(est);
     est.historico = { ...est.historico, [mes]:Object.fromEntries(nuevos) };
     for (const [a, v] of cambiados) { est.puntos[a] = v; if (est.detalle) delete est.detalle[a]; }
-    if (cambiados.length && (est.turno || est.pasadas)) est.turno = ordenar(est.puntos, est.detalle).indexOf(actual);
+    if (cambiados.length && (est.turno || est.pasadas) && !sinPuntos(est, actual)) est.turno = ordenar(est.puntos, est.detalle).indexOf(actual);
     anota(est, `Puntos finales de ${nombreMes(mes).toLowerCase()} guardados`);
   });
   pintar();
