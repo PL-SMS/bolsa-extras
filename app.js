@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.33';
+const VERSION = '6.34';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -75,9 +75,23 @@ function base(a, fecha) {
 // Lo que hay en una casilla: turno ordinario (c), extra (x) y oferta de la que viene
 // Enero a noviembre de 2026 es histórico de consulta (nodo aparte): no genera importes, puntos ni avisos
 const enHistorico = f => f >= '2026-01-01' && f < '2026-12-01';
+// Quien cambió de número en 2026: hasta la víspera del cambio está en el cuadrante con el anterior y cobra como tal
+const CAMBIOS = { 'O-3':{ antes:'A-18', desde:'2026-05-19' } };
+const comoEra = (a, fecha) => CAMBIOS[a] && fecha < CAMBIOS[a].desde ? CAMBIOS[a].antes : a;
+let histOrigen = null, histUnido = {};
+function historicoUnido() {
+  const h = dato('hist2026');
+  if (h === histOrigen) return histUnido;
+  histOrigen = h; histUnido = { ...(h || {}) };
+  for (const [a, c] of Object.entries(CAMBIOS)) for (const [k, v] of Object.entries(h || {})) {
+    const [quien, fecha] = k.split('_');
+    if (quien === c.antes && fecha < c.desde) histUnido[a + '_' + fecha] = v;
+  }
+  return histUnido;
+}
 function casilla(a, fecha, e = estado) {
   if (enHistorico(fecha)) {
-    const h = dato('hist2026')?.[a + '_' + fecha] || e.cambios?.[a + '_' + fecha] || {};
+    const h = historicoUnido()[a + '_' + fecha] || e.cambios?.[a + '_' + fecha] || {};
     return { c:h.c || 'L', c2:h.c2 || '', h:'', x:h.x || '', manual:h.x || '', ofertas:[] };
   }
   const m = e.cambios?.[a + '_' + fecha] || {};
@@ -1095,10 +1109,10 @@ const enCuadrante = (a, fecha, turno) => (estado.cambios?.[a + '_' + fecha]?.x |
 // así no genera visto bueno, cierres ni avisos de meses ya cobrados
 let conHist = false;
 const conHistorico = fn => { const antes = conHist; conHist = true; try { return fn(); } finally { conHist = antes; } };
-const celda_ = (a, f) => enHistorico(f) ? (conHist ? dato('hist2026')?.[a + '_' + f] : undefined) : estado.cambios?.[a + '_' + f];
+const celda_ = (a, f) => enHistorico(f) ? (conHist ? historicoUnido()[a + '_' + f] : undefined) : estado.cambios?.[a + '_' + f];
 function celdasDe(a, prefijo) {
   const de = (o, antiguo) => Object.entries(o || {}).filter(([k]) => k.startsWith(a + '_' + prefijo) && enHistorico(k.slice(a.length + 1)) === antiguo);
-  return [...de(estado.cambios, false), ...(conHist ? de(dato('hist2026'), true) : [])];
+  return [...de(estado.cambios, false), ...(conHist ? de(historicoUnido(), true) : [])];
 }
 const hechosDe = (a, prefijo) => celdasDe(a, prefijo)
   .flatMap(([k, m]) => { const fecha = k.slice(a.length + 1); return [...(m.x || '')].reverse().map(l => ({ fecha, turno:'T' + l })).filter(t => acabado(fecha, t.turno, true)); })
@@ -1159,7 +1173,7 @@ function tipoDia(t) {
 }
 const gratificacion = t => esEspecial(t) ? importeDe(t.turno === 'TN' && ['12-24', '12-31'].includes(t.fecha.slice(5)) ? 'n2431' : 'esp') : 0;
 function valorar(t, a) {
-  const p = precioDe(a), i = tipoDia(t);
+  const p = precioDe(comoEra(a, t.fecha)), i = tipoDia(t);
   return { i, hora:+(p?.h?.[i] ?? 0), precio:+(p?.t?.[i] ?? 0) };
 }
 // Turnos ordinarios ya terminados, según el cuadrante del Drive
@@ -1246,19 +1260,34 @@ function modelo(prefijo, titulo, firma = 'El Inspector Jefe', solo) {
   const partes = [], nombre = a => `${a[0] === 'A' ? 'Agente' : a[0] === 'O' ? 'Oficial' : a === 'J-1' ? 'Inspector Jefe' : 'Inspector'} ${a}`;
   const col = (t, u, eur) => ({ t, u, eur });
   const apartado = (rotulo, cols, filas) => partes.push({ h2:rotulo }, { cols, filas });
+  // Si en el periodo hay servicios de antes y de después del cambio, van separados y con su subtotal
   const detalle = g => {
-    if (g.turnos.length) apartado('TURNOS EXTRAORDINARIOS', [col('Fecha', 3), col('Turno', 2), col('Tipo', 4), col('Horas', 2), col('€/hora', 2, true), col('Turno €', 3, true)],
+    const c = CAMBIOS[g.a], listas = ['turnos', 'especiales', 'jefaturas', 'prolongaciones', 'conceptos'];
+    if (!c || !listas.some(n => g[n].some(x => x.fecha < c.desde))) return tablas(g);
+    const dm = f => f.split('-').reverse().slice(0, 2).join('/'), vispera = new Date(Date.parse(c.desde) - 864e5).toISOString().slice(0, 10);
+    const tramos = [[`COMO AGENTE ${c.antes}, HASTA EL ${dm(vispera)}`, x => x.fecha < c.desde], [`COMO OFICIAL ${g.a}, DESDE EL ${dm(c.desde)}`, x => x.fecha >= c.desde]].map(([rotulo, vale]) => {
+      const t = { a:g.a, ...Object.fromEntries(listas.map(n => [n, g[n].filter(vale)])) };
+      t.importe = suma(t.turnos.map(x => x.precio)); t.especial = suma(t.especiales.map(x => x.grat)); t.jef = suma(t.jefaturas.map(x => x.importe));
+      t.prol = suma(t.prolongaciones.map(x => +x.importe)); t.otros = suma(t.conceptos.map(x => +x.importe));
+      t.total = suma([t.importe, t.especial, t.jef, t.prol, t.otros]);
+      return { rotulo, t };
+    }).filter(x => listas.some(n => x.t[n].length));
+    tramos.forEach(x => tablas(x.t, ' · ' + x.rotulo));
+    apartado('TOTAL POR PERIODO', [col('Periodo', 12), col('Importe €', 4, true)], tramos.map(x => ({ c:[x.rotulo, x.t.total] })));
+  };
+  const tablas = (g, cola = '') => {
+    if (g.turnos.length) apartado('TURNOS EXTRAORDINARIOS' + cola, [col('Fecha', 3), col('Turno', 2), col('Tipo', 4), col('Horas', 2), col('€/hora', 2, true), col('Turno €', 3, true)],
       [...g.turnos.flatMap(t => [{ c:[fechaCorta(t.fecha), TURNOS[t.turno] + (esEspecial(t) ? ' *' : ''), TIPOS[t.i], 8, t.hora, t.precio] }, ...(t.motivo ? [{ nota:'Motivo: ' + t.motivo }] : [])]),
         { c:['Subtotal', '', '', g.turnos.length * 8, '', g.importe], suma:true }]);
-    if (g.especiales.length) apartado('SERVICIOS DE ESPECIAL CONSIDERACIÓN', [col('Fecha', 3), col('Turno', 2), col('Servicio', 4), col('Gratificación €', 4, true), col('Turno ya sumado €', 3, true)],
+    if (g.especiales.length) apartado('SERVICIOS DE ESPECIAL CONSIDERACIÓN' + cola, [col('Fecha', 3), col('Turno', 2), col('Servicio', 4), col('Gratificación €', 4, true), col('Turno ya sumado €', 3, true)],
       [...g.especiales.map(t => ({ c:[fechaCorta(t.fecha), TURNOS[t.turno], t.extra ? 'Extraordinario' : 'Ordinario', t.grat, t.extra ? t.sumado : '-'] })),
         { c:['Suma', '', `${g.especiales.length} ${g.especiales.length === 1 ? 'servicio' : 'servicios'}`, g.especial, ''], suma:true }]);
-    if (g.jefaturas.length) apartado('JEFATURA DE SERVICIO', [col('Fecha', 6), col('Turno', 6), col('Importe €', 4, true)],
+    if (g.jefaturas.length) apartado('JEFATURA DE SERVICIO' + cola, [col('Fecha', 6), col('Turno', 6), col('Importe €', 4, true)],
       [...g.jefaturas.map(j => ({ c:[fechaCorta(j.fecha), j.turno, j.importe] })),
         { c:['Suma', `${g.jefaturas.length} ${g.jefaturas.length === 1 ? 'servicio' : 'servicios'}`, g.jef], suma:true }]);
-    if (g.prolongaciones.length) apartado('PROLONGACIÓN DE JORNADA', [col('Fecha', 3), col('Tipo', 5), col('Duración', 3), col('€/hora', 2, true), col('Importe €', 3, true)],
+    if (g.prolongaciones.length) apartado('PROLONGACIÓN DE JORNADA' + cola, [col('Fecha', 3), col('Tipo', 5), col('Duración', 3), col('€/hora', 2, true), col('Importe €', 3, true)],
       [...g.prolongaciones.map(c => ({ c:[fechaCorta(c.fecha), TIPOS[c.tipo], duracion(c.min), +c.hora, +c.importe] })), { c:['Suma', '', duracion(g.prolongaciones.reduce((n, c) => n + c.min, 0)), '', g.prol], suma:true }]);
-    if (g.conceptos.length) apartado('OTROS CONCEPTOS', [col('Fecha', 3), col('Concepto', 9), col('Importe €', 4, true)],
+    if (g.conceptos.length) apartado('OTROS CONCEPTOS' + cola, [col('Fecha', 3), col('Concepto', 9), col('Importe €', 4, true)],
       [...g.conceptos.map(c => ({ c:[fechaCorta(c.fecha), c.texto, +c.importe] })), { c:['Suma', '', g.otros], suma:true }]);
   };
   if (jefe) {
@@ -1478,7 +1507,7 @@ function vistaHechos() {
     ${anios.slice().filter(y => y >= '2026').map(y => mesesDe(y, mesHoy, jefe, [...todo, ...historico])).join('')}`;
 }
 // ---------- Histórico mes a mes ----------
-const extrasHistoricos = a => Object.entries(dato('hist2026') || {}).filter(([k, h]) => k.startsWith(a + '_') && h.x && enHistorico(k.slice(a.length + 1)))
+const extrasHistoricos = a => Object.entries(historicoUnido()).filter(([k, h]) => k.startsWith(a + '_') && h.x && enHistorico(k.slice(a.length + 1)))
   .flatMap(([k, h]) => [...h.x].reverse().map(l => ({ fecha:k.slice(a.length + 1), turno:'T' + l }))).sort((x, y) => y.fecha.localeCompare(x.fecha));
 const esJuicio = c => [IMPORTES.cj1[2], IMPORTES.cj2[2], IMPORTES.cj3[2]].includes(c.texto);
 const linea = (t, d) => `<div class="hdia"><span>${esc(t)}</span><span class="mu">${esc(d)}</span></div>`;
@@ -1490,7 +1519,7 @@ function mesesDe(y, mesHoy, jefe, extras) {
     const datos = conHistorico(() => gente.map(a => datosDe(a, m)));
     const nJef = datos.reduce((n, g) => n + g.jefaturas.length, 0), nProl = datos.reduce((n, g) => n + g.prolongaciones.length, 0);
     const otros = antiguo ? [] : datos.flatMap(g => [...g.prolongaciones, ...g.conceptos.filter(esJuicio)].map(c => ({ ...c, a:g.a }))).sort((x, y) => x.fecha.localeCompare(y.fecha));
-    const hayTurnos = antiguo && gente.some(a => Object.keys(dato('hist2026') || {}).some(k => k.startsWith(a + '_' + m)));
+    const hayTurnos = antiguo && gente.some(a => Object.keys(historicoUnido()).some(k => k.startsWith(a + '_' + m)));
     if (!l.length && !otros.length && !hayTurnos) return '';
     const cuerpo = (l.length ? (jefe ? porAgentes(l, 'h' + m) : l.map(ficha).join('')) : '<p class="mu">Sin turnos extra.</p>')
       + otros.map(c => linea(`${fechaCorta(c.fecha)} · ${jefe ? c.a + ' · ' : ''}${c.texto}${c.min ? ' ' + duracion(c.min) : ''}`, '')).join('')
