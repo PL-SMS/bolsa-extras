@@ -534,7 +534,12 @@ details.mdf[open]{padding-bottom:13px}
 .vp>button:disabled,.voro:disabled{opacity:.4}
 .veditar{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;color:var(--mu)}.veditar input{width:68px;margin:0;padding:6px;text-align:center}
 .vcesta,.vped{background:#182247;border:1px solid #ffffff1a;border-radius:16px;padding:10px 12px}
-.vlinea{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #ffffff14}.vlinea>span:first-child{flex:1;min-width:0}.vlinea b{display:block;font-size:13px}.vlinea small{color:var(--mu)}
-.vlinea input{width:58px;margin:0;padding:6px 4px;text-align:center}.vlinea .paso{gap:5px}.vlinea .paso button{width:28px;height:30px}.vlinea .paso b{min-width:16px;font-size:15px}
+.vlinea{display:flex;align-items:center;gap:8px}.vlinea>span:first-child{flex:1;min-width:0}.vlinea b{display:block;font-size:13px}.vlinea small{color:var(--mu)}
+.vlinea .paso{gap:5px}.vlinea .paso button{width:28px;height:30px}.vlinea .paso b{min-width:16px;font-size:15px}
 .vtotal{padding:10px 0;font-weight:800}.vcesta .vsec2{margin:8px 0 0}
 .vped{margin-bottom:8px}.vped>small{display:block;color:var(--mu);margin-top:4px}.vacc{display:flex;gap:8px;margin-top:8px}.vacc button{flex:1;font-size:12px;padding:6px}
+.vitem{padding:8px 0;border-bottom:1px solid #ffffff14}
+.vrotulo{display:block;margin-top:7px;color:var(--mu)}
+.vtallas{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}.vtallas button{min-width:38px;min-height:32px;width:auto;margin:0;padding:4px 8px;font-size:12px;border-radius:9px;background:none;border:1px solid #ffffff33;color:var(--mu)}
+.vtallas button.on{background:#f6dc94;border-color:#f6dc94;color:#1d1503;font-weight:800}
+.vmias{margin-bottom:12px}.vmias .vcab button{width:auto;margin:0;min-height:0;padding:4px 10px;font-size:12px;border-radius:20px;background:none;color:var(--mu)}
