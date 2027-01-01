@@ -17,7 +17,9 @@ function escudoJPG() {
   const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(logo, 0, 0, c.width, c.height);
   return { datos:atob(c.toDataURL('image/jpeg', .92).split(',')[1]), w:c.width, h:c.height };
 }
-const CUERPO = ['POLICÍA LOCAL DE SAN MIGUEL DE SALINAS', 'Ayuntamiento de San Miguel de Salinas (Alicante)', 'Bolsa de servicios extraordinarios'];
+const CUERPO = ['POLICÍA LOCAL DE SAN MIGUEL DE SALINAS', 'Ayuntamiento de San Miguel de Salinas (Alicante)', 'Bolsa de servicios extraordinarios'], LADO = ['Bolsa de servicios', 'extraordinarios'];
+// Cambia el área del membrete (la bolsa, si no se dice otra)
+export function area(t) { CUERPO[2] = t || 'Bolsa de servicios extraordinarios'; [LADO[0], LADO[1]] = t ? [t, ''] : ['Bolsa de servicios', 'extraordinarios']; }
 
 // ---------- PDF (A4, 595 x 842; las «y» se miden desde arriba) ----------
 const AZUL = '.08 .13 .24', CREMA = '.94 .89 .74', GRIS = '.35 .35 .35', CLARO = '.956 .965 .98', RAYA = '.87 .89 .93', BLANCO = '1 1 1';
@@ -36,8 +38,8 @@ export function pdf(partes, pie) {
     if (img) { const h = 52 * img.h / img.w; hojas.at(-1).push(`q 52 0 0 ${h.toFixed(1)} 42 ${(842 - 36 - h).toFixed(1)} cm /Im1 Do Q`); }
     texto(CUERPO[0], 104, 58, 12.5, { negrita:true });
     texto(CUERPO[1], 104, 73, 9, { color:GRIS });
-    texto('Bolsa de servicios', 553, 58, 9, { color:GRIS, alin:'der' });
-    texto('extraordinarios', 553, 70, 9, { color:GRIS, alin:'der' });
+    texto(LADO[0], 553, 58, 9, { color:GRIS, alin:'der' });
+    texto(LADO[1], 553, 70, 9, { color:GRIS, alin:'der' });
     caja(42, 96, 511, 2.2, AZUL);
     y = 114;
   };
@@ -154,7 +156,7 @@ export function docx(partes, pie) {
   const raya = borde('bottom', 18, '14213D'), gris = { color:'595959' };
   const membrete = `${CAB}<w:hdr ${ns}>` + tabla([1300, 6500, 2400], fila(celda(1300, parr(dibujo), { bordes:raya })
     + celda(6500, parr(texto(CUERPO[0], { s:13, b:true })) + parr(texto(CUERPO[1], gris)), { bordes:raya })
-    + celda(2400, parr(texto('Bolsa de servicios', gris), { alin:'right' }) + parr(texto('extraordinarios', gris), { alin:'right' }), { bordes:raya }))) + parr('') + '</w:hdr>';
+    + celda(2400, parr(texto(LADO[0], gris), { alin:'right' }) + parr(texto(LADO[1], gris), { alin:'right' }), { bordes:raya }))) + parr('') + '</w:hdr>';
   const nota = { s:7.5, color:'595959' };
   const campo = c => `<w:fldSimple w:instr="${c}">${texto('1', nota)}</w:fldSimple>`;
   const piePag = `${CAB}<w:ftr ${ns}>${parr(texto(pie + ' · Página ', nota) + campo('PAGE') + texto(' de ', nota) + campo('NUMPAGES'))}</w:ftr>`;

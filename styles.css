@@ -552,3 +552,10 @@ details.mdf[open]{padding-bottom:13px}
 .vacc .vsi{color:#7be3b6;border-color:#35c48a88}.vacc .vno{color:#ffaaaa;border-color:#ff6b6b88}
 .vprueba{display:flex;flex-direction:column;gap:3px;border:1px dashed var(--oro);background:#e9c46a1f;border-radius:14px;padding:10px 12px;margin-bottom:12px;font-size:13px}.vprueba b{color:var(--oro);letter-spacing:.14em;font-size:12px}
 .docs #buscar{width:100%;margin:4px 0 0}.docs .cont>.mu{margin:10px 0 0}
+.vhojas.v3{grid-template-columns:repeat(3,1fr)}
+.vcifras{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:8px 0}.vcifras div{background:#0b1330;border:1px solid var(--linea);border-radius:12px;padding:8px 4px;text-align:center}.vcifras b{display:block;color:var(--oro);font-size:20px}.vcifras small{color:var(--mu);font-size:11px}
+.vit{padding:6px 0;border-top:1px solid #ffffff14;margin-top:6px}.vit em{font-style:normal;color:var(--oro);font-weight:800;font-size:13px}
+.vdoc{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}.vdoc button{margin:0;padding:9px 2px;font-size:12.5px;min-width:0}.vdoc .pri{grid-column:1/-1}
+.vfiltros{display:flex;gap:8px;margin-bottom:4px}.vfiltros select{flex:1;min-width:0;margin:0}
+details.vped>summary{list-style:none;cursor:pointer}details.vped>summary::-webkit-details-marker{display:none}.vped .vcab .vrotulo{margin-top:2px}
+.vtabla{width:100%;border-collapse:collapse;font-size:12.5px}.vtabla th,.vtabla td{padding:7px 2px;text-align:center;border:0;border-bottom:1px solid #ffffff14;background:none;position:static}.vtabla th{color:var(--mu);font-weight:600}.vtabla td:last-child{color:var(--oro);font-weight:800}.vtabla button{margin:0;padding:4px 9px;font-size:12.5px;min-height:0}
