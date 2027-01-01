@@ -485,3 +485,5 @@ details.mdf[open]{padding-bottom:13px}
 .cl .podio:has(.pj) .p1{min-height:168px}.cl .podio:has(.pj) .p2{min-height:152px}.cl .podio:has(.pj) .p3{min-height:140px}
 #finales+details .cl{margin-top:6px}
 .pts-vista{margin-bottom:10px}
+.cl .r .cj u.pr{display:block;margin:2px auto 0;width:max-content;min-width:24px;padding:1px 6px;border-radius:99px;background:#f3cf6326;color:#f3cf63;font-size:10px;font-weight:800;text-decoration:none}
+.podio small.pr{display:block;font-size:10px;font-weight:800;margin-top:4px;opacity:.85}.cl .podio:has(.pr) .p1{min-height:186px}.cl .podio:has(.pr) .p2{min-height:170px}.cl .podio:has(.pr) .p3{min-height:158px}

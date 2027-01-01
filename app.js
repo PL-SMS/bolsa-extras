@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.48';
+const VERSION = '6.49';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -734,8 +734,9 @@ const vistas = {
     const T = Object.fromEntries(orden.map(a => [a, turnosDe(a, mesP)])), suma = orden.reduce((n, a) => n + P[a], 0), total = orden.reduce((n, a) => n + T[a], 0);
     const libres_ = orden.filter(a => !sinPuntos(estado, a)), q = elige(estado), sig = libres_[(libres_.indexOf(q) + 1) % libres_.length];
     const [rot, clase] = estado.parada ? ['ELECCIÓN PARADA · LE TOCA', 'parada'] : abierta() ? ['ELIGE AHORA', 'viva'] : ['PRÓXIMO EN ELEGIR', ''];
-    const podio = [1, 0, 2].map(n => `<div class="p${n + 1}${orden[n] === yo ? ' yo' : ''}"><em>${n + 1}</em><b>${orden[n]}</b><span>${num2(P[orden[n]])}</span><small class="pj">${T[orden[n]]} ${T[orden[n]] === 1 ? 'turno' : 'turnos'}</small><small class="pj rr">${ratio(P[orden[n]], T[orden[n]])}</small></div>`).join('');
-    const resto = orden.slice(3).map((a, n) => `<div class="r ${a === yo ? 'mio' : ''}"><span class="n">${n + 4}</span><div class="t"><b>${a}${a === yo ? ' · tú' : ''}</b><div class="barrap"><i style="width:${P[a] / max * 100}%"></i></div></div><span class="cj"><small>turnos</small>${T[a]}</span><span class="cj rr"><small>ratio</small>${ratio(P[a], T[a])}</span><b class="pts">${num2(P[a])}</b></div>`).join('');
+    const pr = puestoRatio(orden.map(a => [P[a], T[a]]));
+    const podio = [1, 0, 2].map(n => `<div class="p${n + 1}${orden[n] === yo ? ' yo' : ''}"><em>${n + 1}</em><b>${orden[n]}</b><span>${num2(P[orden[n]])}</span><small class="pj">${T[orden[n]]} ${T[orden[n]] === 1 ? 'turno' : 'turnos'}</small><small class="pj rr">${ratio(P[orden[n]], T[orden[n]])}</small>${T[orden[n]] ? `<small class="pr">${pr(P[orden[n]], T[orden[n]])} en ratio</small>` : ''}</div>`).join('');
+    const resto = orden.slice(3).map((a, n) => `<div class="r ${a === yo ? 'mio' : ''}"><span class="n">${n + 4}</span><div class="t"><b>${a}${a === yo ? ' · tú' : ''}</b><div class="barrap"><i style="width:${P[a] / max * 100}%"></i></div></div><span class="cj"><small>turnos</small>${T[a]}</span><span class="cj rr"><small>ratio</small>${ratio(P[a], T[a])}${T[a] ? `<u class="pr">${pr(P[a], T[a])}</u>` : ''}</span><b class="pts">${num2(P[a])}</b></div>`).join('');
     return `<div class="cl">${pestanas}<div class="cl-cab"><img src="escudo.png" alt=""><small>CLASIFICACIÓN DE LA BOLSA</small><b>${nombreMes(mesP)}</b><span>${periodo(mesP)}</span></div>
       <div class="cl-turno"><div class="ahora ${clase}"><small>${rot}</small><b>${q}</b></div><i>›</i><div><small>DESPUÉS</small><b>${sig}</b></div></div>
       ${i < 0 ? '' : `<div class="cl-yo"><div><small>TU PUESTO</small><b>${i + 1}º</b></div><div><small>TUS PUNTOS</small><b>${num2(P[yo])}</b></div><div><small>TURNOS</small><b>${T[yo]}</b></div><div><small>PUNTOS / TURNO</small><b>${ratio(P[yo], T[yo])}</b></div></div>`}
@@ -1070,6 +1071,11 @@ function turnosDe(a, k) {
 }
 const valoresDe = k => estado.historico?.[k] || (k === PRIMERO ? {} : estado.puntos);
 const ratio = (puntos, turnos) => turnos ? num2(puntos / turnos) : '–';
+// Puesto por ratio: con el mismo ratio (dos decimales) se comparte puesto; sin turnos no hay puesto
+function puestoRatio(lista) {
+  const valor = ([p, t]) => Math.round(p / t * 100), todos = lista.filter(x => x[1]).map(valor);
+  return (p, t) => t ? `${todos.filter(v => v > valor([p, t])).length + 1}º` : '';
+}
 // Historial de un mes, para Jefatura
 function tablaMes(k) {
   const p = estado.historico[k], orden = ordenMes(p), u = 'turnos', T = Object.fromEntries(orden.map(a => [a, turnosDe(a, k)])), suma = orden.reduce((n, a) => n + p[a], 0), total = orden.reduce((n, a) => n + T[a], 0), max = Math.max(...orden.map(a => p[a]), 1);
@@ -1088,9 +1094,10 @@ function mediaAnual() {
     // Con la misma media va delante el de mejor ratio
   }).filter(Boolean).sort((x, y) => y.media - x.media || (y.turnos ? y.suma / y.turnos : 0) - (x.turnos ? x.suma / x.turnos : 0));
   const max = Math.max(...filas.map(x => x.media), 1), suma = filas.reduce((n, x) => n + x.suma, 0), total = filas.reduce((n, x) => n + x.turnos, 0);
+  const pr = puestoRatio(filas.map(x => [x.suma, x.turnos]));
   const podio = [1, 0, 2].filter(n => filas[n]).map(n => { const x = filas[n];
-    return `<div class="p${n + 1}${x.a === yo ? ' yo' : ''}"><em>${n + 1}</em><b>${x.a}</b><span>${num2(x.media)}</span><small class="pj">${x.turnos} ${x.turnos === 1 ? 'turno' : 'turnos'}</small><small class="pj rr">${ratio(x.suma, x.turnos)}</small></div>`; }).join('');
-  const resto = filas.slice(3).map((x, n) => `<div class="r ${x.a === yo ? 'mio' : ''}"><span class="n">${n + 4}</span><div class="t"><b>${x.a}${x.a === yo ? ' · tú' : ''}</b><div class="barrap"><i style="width:${x.media / max * 100}%"></i></div></div><span class="cj"><small>turnos</small>${x.turnos}</span><span class="cj rr"><small>ratio</small>${ratio(x.suma, x.turnos)}</span><b class="pts">${num2(x.media)}</b></div>`).join('');
+    return `<div class="p${n + 1}${x.a === yo ? ' yo' : ''}"><em>${n + 1}</em><b>${x.a}</b><span>${num2(x.media)}</span><small class="pj">${x.turnos} ${x.turnos === 1 ? 'turno' : 'turnos'}</small><small class="pj rr">${ratio(x.suma, x.turnos)}</small>${x.turnos ? `<small class="pr">${pr(x.suma, x.turnos)} en ratio</small>` : ''}</div>`; }).join('');
+  const resto = filas.slice(3).map((x, n) => `<div class="r ${x.a === yo ? 'mio' : ''}"><span class="n">${n + 4}</span><div class="t"><b>${x.a}${x.a === yo ? ' · tú' : ''}</b><div class="barrap"><i style="width:${x.media / max * 100}%"></i></div></div><span class="cj"><small>turnos</small>${x.turnos}</span><span class="cj rr"><small>ratio</small>${ratio(x.suma, x.turnos)}${x.turnos ? `<u class="pr">${pr(x.suma, x.turnos)}</u>` : ''}</span><b class="pts">${num2(x.media)}</b></div>`).join('');
   const nombres = meses.map(k => nombreMes(k).split(' ')[0].toLowerCase());
   const lista = nombres.length > 1 ? nombres.slice(0, -1).join(', ') + ' y ' + nombres.at(-1) : nombres[0];
   return `${anios.length > 1 ? `<div class="subp pts-vista">${anios.slice().reverse().map(y => `<button data-a="ptsanio" data-v="${y}" class="${y === anio ? 'activo' : ''}">${y}</button>`).join('')}</div>` : ''}
