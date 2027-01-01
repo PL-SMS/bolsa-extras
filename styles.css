@@ -483,4 +483,4 @@ details.mdf[open]{padding-bottom:13px}
 .podio small.pj{display:block;font-size:11px;opacity:.7;margin-top:2px}.podio small.rr{display:inline-block;opacity:1;font-weight:800;color:#f3cf63;background:#f3cf6326;border-radius:99px;padding:2px 9px}
 .cl-tot{display:grid;grid-template-columns:1fr 1fr 1fr;margin-top:10px;border-radius:16px;border:1px solid #f3cf6355;background:#ffffff0a}.cl-tot span{text-align:center;padding:8px 4px}.cl-tot small{display:block;font-size:9px;font-weight:800;letter-spacing:.1em;opacity:.65}.cl-tot b{font-size:20px;color:#f3cf63}
 .cl .podio:has(.pj) .p1{min-height:168px}.cl .podio:has(.pj) .p2{min-height:152px}.cl .podio:has(.pj) .p3{min-height:140px}
-#dias-mes[hidden]{display:none}.dias-mes{display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:8px}#finales+details .cl{margin-top:6px}
+#finales+details .cl{margin-top:6px}
