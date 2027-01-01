@@ -12,17 +12,17 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.52';
+const VERSION = '6.53';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
-const AUSENCIAS = ['ND','BJ','HOS','V','AP','LD','CP','EX']; // art. 8: no se les convoca
+const AUSENCIAS = ['ND','BJ','HOS','V','AP','LD','CP','EX','PAT']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
 // Servicios de especial consideración (Reglamento de servicios extraordinarios, art. 4.3): mes-día y turnos
 const ESPECIALES = { '12-24':['TM','TT','TN'], '12-25':['TM','TT','TN'], '12-31':['TM','TT','TN'], '01-01':['TM','TT'], '01-05':['TT','TN'], '01-06':['TM','TT'] };
 const especial = o => ESPECIALES[o.fecha.slice(5)]?.includes(o.turno) ? '<div class="especial">★ Especial consideración</div>' : '';
-const CODIGOS = { M:'Mañana', T:'Tarde', N:'Noche', MT:'10 a 18 h', L:'Libre', V:'Vacaciones', AP:'Asuntos pr.', LD:'Libre Disp.', BJ:'Baja', CP:'Compens.', HF:'Formación', EX:'Examen', HOS:'Hospital', OF:'Oficial' };
-// Online no se guardan motivos de salud: solo "No disponible"
-if (EN_LINEA) { delete CODIGOS.BJ; delete CODIGOS.HOS; CODIGOS.ND = 'No disponible'; }
-const PRIVADOS = ['BJ','HOS'];
+const CODIGOS = { M:'Mañana', T:'Tarde', N:'Noche', MT:'10 a 18 h', L:'Libre', V:'Vacaciones', AP:'Asuntos pr.', LD:'Libre Disp.', BJ:'Baja', PAT:'Paternidad', CP:'Compens.', HF:'Formación', EX:'Examen', HOS:'Hospital', OF:'Oficial' };
+// Baja y paternidad salen con su código, sin motivo; el ingreso hospitalario nunca: solo "No disponible"
+if (EN_LINEA) { delete CODIGOS.HOS; CODIGOS.ND = 'No disponible'; }
+const PRIVADOS = ['HOS'];
 
 function inicial() {
   const puntos = {};
@@ -142,7 +142,7 @@ const leToca = () => abierta() ? elige(estado) : '';
 const dia = f => new Date(f + 'T12:00').toLocaleDateString('es-ES', { weekday:'long', day:'numeric', month:'short' });
 
 // ---------- Por qué un agente no puede coger un turno ('' si puede) ----------
-const MOTIVOS = { ND:'no estás disponible', V:'estás de vacaciones', AP:'tienes un asunto propio', LD:'tienes un día de libre disposición', BJ:'estás de baja', CP:'estás de compensación', HF:'tienes formación', EX:'tienes un examen', HOS:'estás en hospital', OF:'tienes servicio oficial' };
+const MOTIVOS = { ND:'no estás disponible', V:'estás de vacaciones', AP:'tienes un asunto propio', LD:'tienes un día de libre disposición', BJ:'estás de baja', PAT:'estás de permiso de paternidad', CP:'estás de compensación', HF:'tienes formación', EX:'tienes un examen', HOS:'estás en hospital', OF:'tienes servicio oficial' };
 // Descanso: la noche de un día acaba a la mañana siguiente. Solo el inspector puede saltarlo, con autorización del jefe
 function descanso(e, a, o) {
   const vecino = dias => { const d = new Date(o.fecha + 'T12:00'); d.setDate(d.getDate() + dias); return casilla(a, iso(d), e); };
@@ -764,7 +764,7 @@ const vistas = {
       [...MANDOS, ...[...AGENTES, ...FUERA].sort((x, y) => x.slice(2) - y.slice(2))]
         .map(a => `<tr class="${a === yo ? 'yo' : ''}"><th>${a}</th>${fechas.map(d => celda(a, d)).join('')}</tr>`).join('')}</table></div>
     <div class="grupos">${[['Grupo 1', GRUPO1], ['Grupo 2', GRUPO2]].map(([nombre, g]) => `<div class="card"><b>${nombre}</b><p>${g.map(a => `<span>${a}</span>`).join('')}</p></div>`).join('')}</div>
-    <div class="leyenda">${ley('M','Mañana')}${ley('T','Tarde')}${ley('N','Noche')}<i><s class="c-MT">M/T</s>Intermedio (oficiales)</i>${ley('LD','Libre Disposición')}${ley('V','Vacaciones (inspectores)')}${ley('AP','Asuntos propios (inspectores)')}${ley('CP','Compensación')}${ley('HF','Formación')}${ley('EX','Examen')}${ley('OF','Oficial')}${gestor() && !EN_LINEA ? ley('BJ','Baja') + ley('HOS','Hospital') : ley('ND','No disponible')}<i><s class="celda extra" style="height:22px;width:26px;color:var(--rojo)!important">N</s>Turno extra</i></div>`;
+    <div class="leyenda">${ley('M','Mañana')}${ley('T','Tarde')}${ley('N','Noche')}<i><s class="c-MT">M/T</s>Intermedio (oficiales)</i>${ley('LD','Libre Disposición')}${ley('V','Vacaciones (inspectores)')}${ley('AP','Asuntos propios (inspectores)')}${ley('CP','Compensación')}${ley('HF','Formación')}${ley('EX','Examen')}${ley('OF','Oficial')}${ley('BJ','Baja') + ley('PAT','Paternidad') + (gestor() && !EN_LINEA ? ley('HOS','Hospital') : ley('ND','No disponible'))}<i><s class="celda extra" style="height:22px;width:26px;color:var(--rojo)!important">N</s>Turno extra</i></div>`;
   },
   ajustes() {
     const fila = (t, sub, accion, der = '›') => `<button class="card fila ajuste" data-a="${accion}"><span><b>${t}</b><span class="mu">${sub}</span></span><span class="mu">${der}</span></button>`;

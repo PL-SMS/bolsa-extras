@@ -46,11 +46,19 @@ function interpretar(celdas, textos, mes, anio) {
           if (color === 'ff0000' || color === '00ff00') extra += letras; else ordinario += letras;
         } else if (color !== 'ff0000') otro += v;
       });
-      return { fecha, ordinario, extra, noDisponible:!!otro, codigo:['V','AP','LD','CP','HF','EX'].includes(otro) ? otro : 'ND' };
+      return { fecha, ordinario, extra, noDisponible:!!otro, codigo:codigoDe(otro) };
     });
     bloquearPalabras(dias, celdas[i], columnas);
     return { agente:textos[i][col].trim(), dias };
   });
+}
+
+// Código de una ausencia; lo que no se reconoce queda como "No disponible"
+function codigoDe(otro) {
+  const t = otro.replace(/\s/g, '');
+  if (['BJ', 'BAJA', 'BAJALABORAL'].includes(t)) return 'BJ';
+  if (['PAT', 'PATERNIDAD'].includes(t)) return 'PAT';
+  return ['V','AP','LD','CP','HF','EX'].includes(t) ? t : 'ND';
 }
 
 // "BAJA LABORAL" o "PATERNIDAD" escritas una letra por casilla
@@ -61,17 +69,14 @@ function bloquearPalabras(dias, fila, columnas) {
     if (v.length === 1 && color !== 'ff0000') letras.push({ v, k });
   }));
   const seguidas = letras.map(l => l.v).join('');
-  let desde = -1, hasta = -1;
   ['BAJALABORAL', 'PATERNIDAD'].forEach(palabra => {
     // Basta con las 8 primeras letras, por si la última está cambiada
     for (let p = seguidas.indexOf(palabra.slice(0, 8)); p >= 0; p = seguidas.indexOf(palabra.slice(0, 8), p + 1)) {
       let n = 8;
       while (n < palabra.length && seguidas[p + n] === palabra[n]) n++;
-      if (desde < 0 || letras[p].k < desde) desde = letras[p].k;
-      hasta = Math.max(hasta, letras[p + n - 1].k);
+      for (let k = letras[p].k; k <= letras[p + n - 1].k; k++) Object.assign(dias[k], { ordinario:'', noDisponible:true, codigo:palabra[0] === 'B' ? 'BJ' : 'PAT' });
     }
   });
-  for (let k = desde; desde >= 0 && k <= hasta; k++) Object.assign(dias[k], { ordinario:'', noDisponible:true });
 }
 
 const cargar = () => window.ExcelJS ? Promise.resolve() : new Promise((ok, mal) => {
