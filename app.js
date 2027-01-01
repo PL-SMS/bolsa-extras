@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.44';
+const VERSION = '6.45';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -728,7 +728,7 @@ const vistas = {
     <p class="mu">Se abren en Google Drive, con los permisos de tu cuenta.</p>`;
   },
   clasif() {
-    const orden = ordenar(estado.puntos, estado.detalle), P = estado.puntos, max = Math.max(...orden.map(a => P[a]), 1), mesP = mesesGuardados()[0] || mesPorDefecto(), i = orden.indexOf(yo);
+    const orden = ordenar(estado.puntos, estado.detalle), P = estado.puntos, max = Math.max(...orden.map(a => P[a]), 1), mesP = mesesGuardados().find(k => k > PRIMERO) || mesPorDefecto(), i = orden.indexOf(yo);
     const T = Object.fromEntries(orden.map(a => [a, turnosDe(a, mesP)])), suma = orden.reduce((n, a) => n + P[a], 0), total = orden.reduce((n, a) => n + T[a], 0);
     const libres_ = orden.filter(a => !sinPuntos(estado, a)), q = elige(estado), sig = libres_[(libres_.indexOf(q) + 1) % libres_.length];
     const [rot, clase] = estado.parada ? ['ELECCIÓN PARADA · LE TOCA', 'parada'] : abierta() ? ['ELIGE AHORA', 'viva'] : ['PRÓXIMO EN ELEGIR', ''];
@@ -1045,10 +1045,11 @@ const claveMes = d => iso(d).slice(0, 7);
 const nombreMes = k => { const t = new Date(k + '-15T12:00').toLocaleDateString('es-ES', { month:'long', year:'numeric' }); return t[0].toUpperCase() + t.slice(1); };
 // Los puntos de un mes van del 26 del anterior al 25: hasta el 25 se guardan los del mes anterior
 const mesPorDefecto = () => { const h = new Date(); const k = claveMes(new Date(h.getFullYear(), h.getMonth() - (h.getDate() <= 25 ? 1 : 0), 15)); return k < '2026-12' ? '2026-12' : k; };
-const periodo = k => { const [a, m] = k.split('-').map(Number), f = d => d.toLocaleDateString('es-ES', { day:'numeric', month:'short' }); return `Del ${f(new Date(a, m - 2, 26, 12))} al ${f(new Date(a, m - 1, 25, 12))}`; };
+const PRIMERO = '2026-11';
+const periodo = k => { if (k === PRIMERO) return 'Del 1 al 25 nov'; const [a, m] = k.split('-').map(Number), f = d => d.toLocaleDateString('es-ES', { day:'numeric', month:'short' }); return `Del ${f(new Date(a, m - 2, 26, 12))} al ${f(new Date(a, m - 1, 25, 12))}`; };
 const mesesGuardados = () => Object.keys(estado.historico || {}).sort().reverse();
 const mesesElegibles = () => {
-  const h = new Date(), lista = new Set(mesesGuardados());
+  const h = new Date(), lista = new Set([PRIMERO, ...mesesGuardados()]);
   for (let d = new Date(2026, 11, 15); d <= new Date(h.getFullYear(), h.getMonth() + 1, 15); d.setMonth(d.getMonth() + 1)) lista.add(claveMes(d));
   return [...lista].sort();
 };
@@ -1057,6 +1058,8 @@ const ordenMes = p => AGENTES.filter(a => p[a] !== undefined).sort((a, b) => p[b
 let mesPuntos = '', mesVisto = '';
 // Turnos M, T y N (ordinarios y extra) que dice el cuadrante en el periodo de un mes de puntos: del 26 del anterior al 25
 function turnosDe(a, k) {
+  // Noviembre no sale del cuadrante: valen los días que se escribieron en Gestión
+  if (k === PRIMERO) return estado.historico?.[k]?.dias?.[a] || 0;
   const [y, m] = k.split('-').map(Number);
   let n = 0;
   for (let d = new Date(y, m - 2, 26, 12), fin = new Date(y, m - 1, 25, 12); d <= fin; d.setDate(d.getDate() + 1)) {
@@ -1065,26 +1068,36 @@ function turnosDe(a, k) {
   }
   return n;
 }
+const unidad = k => k === PRIMERO ? 'días' : 'turnos';
+const valoresDe = k => estado.historico?.[k] || (k === PRIMERO ? {} : estado.puntos);
 const ratio = (puntos, turnos) => turnos ? num2(puntos / turnos) : '–';
+// Historial de un mes, para Jefatura
+function tablaMes(k) {
+  const p = estado.historico[k], orden = ordenMes(p), u = unidad(k), T = Object.fromEntries(orden.map(a => [a, turnosDe(a, k)])), suma = orden.reduce((n, a) => n + p[a], 0), total = orden.reduce((n, a) => n + T[a], 0), max = Math.max(...orden.map(a => p[a]), 1);
+  return `<div class="cl">${caja(orden.map((a, n) => `<div class="r"><span class="n">${n + 1}</span><div class="t"><b>${a}</b><div class="barrap"><i style="width:${p[a] / max * 100}%"></i></div></div><span class="cj"><small>${u}</small>${T[a]}</span><span class="cj rr"><small>ratio</small>${ratio(p[a], T[a])}</span><b class="pts">${num2(p[a])}</b></div>`).join(''))}
+    <div class="cl-tot"><span><small>MEDIA PUNTOS</small><b>${num2(suma / orden.length)}</b></span><span><small>${u.toUpperCase()}</small><b>${total}</b></span><span><small>RATIO MEDIO</small><b>${ratio(suma, total)}</b></span></div></div>`;
+}
 function seccionFinales() {
-  const mes = mesPuntos || mesPorDefecto(), valores = estado.historico?.[mes] || estado.puntos;
+  const mes = mesPuntos || mesPorDefecto(), valores = valoresDe(mes);
   const guardados = mesesGuardados(), ver = guardados.includes(mesVisto) ? mesVisto : guardados[0];
   return `<form id="finales"><label class="campo ancho"><span>Puntos del mes de</span><select name="mes">${opcionesMes(mesesElegibles(), mes)}</select><span id="periodo">${periodo(mes)}</span></label>
-    ${AGENTES.map(a => `<label class="campo"><span>${a}</span><input type="text" inputmode="decimal" name="${a}" value="${num2(valores[a] ?? 0)}" autocomplete="off"></label>`).join('')}<button class="pri ancho">Guardar puntos</button></form>
+    ${AGENTES.map(a => `<label class="campo"><span>${a}</span><input type="text" inputmode="decimal" name="${a}" value="${num2(valores[a] ?? 0)}" autocomplete="off"></label>`).join('')}
+    <div id="dias-mes" class="ancho" ${mes === PRIMERO ? '' : 'hidden'}><h6>DÍAS TRABAJADOS (1 al 25 nov)</h6><div class="dias-mes">${AGENTES.map(a => `<label class="campo"><span>${a}</span><input type="text" inputmode="numeric" name="d_${a}" value="${estado.historico?.[PRIMERO]?.dias?.[a] ?? 0}" autocomplete="off"></label>`).join('')}</div></div>
+    <button class="pri ancho">Guardar puntos</button></form>
     <details class="sub" data-sec="historico" ${abiertas.has('historico') ? 'open' : ''}><summary><b>Historial de puntos</b><span class="mu">Lo que tuvo cada uno en cada mes</span></summary>
     ${ver ? `<label class="campo ancho"><span>Mes</span><select name="vermes">${opcionesMes(guardados, ver)}</select><span>${periodo(ver)}</span></label>
-      ${ordenMes(estado.historico[ver]).map((a, i) => `<div class="linea fila"><span><span class="pos">${i + 1}</span><b>${a}</b></span><b>${num2(estado.historico[ver][a])}</b></div>`).join('')}` : '<p class="mu">Todavía no hay meses guardados.</p>'}</details>`;
+      ${tablaMes(ver)}` : '<p class="mu">Todavía no hay meses guardados.</p>'}</details>`;
 }
 // Evolución e historial: cada agente ve solo lo suyo
 const misMeses = () => mesesGuardados().filter(k => estado.historico[k][yo] !== undefined);
 function miEvolucion() {
   const l = misMeses().slice(0, 6).reverse();
   return `<h6>MI EVOLUCIÓN <span>solo la ves tú</span></h6><div class="cl-evo">${l.map((k, n) => { const v = estado.historico[k][yo];
-    return `<div class="${n === l.length - 1 ? 'ult' : ''}"><b>${num2(v)}</b><i style="height:${Math.max(v * 9, 3)}px"></i><small>${nombreMes(k).slice(0, 3)}</small><span class="rt">${ratio(v, turnosDe(yo, k))}</span><u>${turnosDe(yo, k)} t.</u></div>`; }).join('') || '<p class="mu">Aparecerá cuando se guarde el primer mes.</p>'}</div>`;
+    return `<div class="${n === l.length - 1 ? 'ult' : ''}"><b>${num2(v)}</b><i style="height:${Math.max(v * 9, 3)}px"></i><small>${nombreMes(k).slice(0, 3)}</small><span class="rt">${ratio(v, turnosDe(yo, k))}</span><u>${turnosDe(yo, k)} ${k === PRIMERO ? 'días' : 't.'}</u></div>`; }).join('') || '<p class="mu">Aparecerá cuando se guarde el primer mes.</p>'}</div>`;
 }
 function miHistorial() {
   const filas = misMeses().map(k => { const puesto = ordenMes(estado.historico[k]).indexOf(yo) + 1;
-    return `<div class="cl-mes"><em class="m${puesto <= 3 ? puesto : 0}">${puesto}º</em><span><b>${nombreMes(k)}</b><small>${periodo(k)}</small></span><span class="cr"><strong>${num2(estado.historico[k][yo])}</strong><small>${turnosDe(yo, k)} turnos · ${ratio(estado.historico[k][yo], turnosDe(yo, k))}</small></span></div>`; }).join('');
+    return `<div class="cl-mes"><em class="m${puesto <= 3 ? puesto : 0}">${puesto}º</em><span><b>${nombreMes(k)}</b><small>${periodo(k)}</small></span><span class="cr"><strong>${num2(estado.historico[k][yo])}</strong><small>${turnosDe(yo, k)} ${unidad(k)} · ${ratio(estado.historico[k][yo], turnosDe(yo, k))}</small></span></div>`; }).join('');
   return `<h6>MI HISTORIAL DE PUNTOS</h6><div class="cl-hist">${filas || '<p class="mu">Todavía no hay meses guardados.</p>'}</div>`;
 }
 
@@ -1094,6 +1107,9 @@ async function guardarFinales(form, f) {
   const mal = nuevos.filter(([, v]) => !(v <= 10)).map(([a]) => a);
   if (mal.length) return alert(`Revisa ${mal.join(', ')}: escribe un número de 0 a 10, por ejemplo 7,50.`);
   const mes = f.mes;
+  const dias = mes === PRIMERO ? AGENTES.map(a => [a, /^\s*\d{1,2}\s*$/.test(f['d_' + a]) ? Number(f['d_' + a]) : NaN]) : null;
+  const malDias = (dias || []).filter(([, v]) => !(v <= 25)).map(([a]) => a);
+  if (malDias.length) return alert(`Revisa los días de ${malDias.join(', ')}: escribe un número de 0 a 25.`);
   // Un mes anterior al último guardado solo va al historial: no cambia la clasificación
   const vigente = mes >= (mesesGuardados()[0] || '2026-12');
   const cambiados = vigente ? nuevos.filter(([a, v]) => v !== +estado.puntos[a].toFixed(2)) : [];
@@ -1102,7 +1118,7 @@ async function guardarFinales(form, f) {
   mesPuntos = mesVisto = mes;
   const r = await guardar(est => {
     const actual = elige(est);
-    est.historico = { ...est.historico, [mes]:Object.fromEntries(nuevos) };
+    est.historico = { ...est.historico, [mes]:{ ...Object.fromEntries(nuevos), ...(dias && { dias:Object.fromEntries(dias) }) } };
     for (const [a, v] of cambiados) { est.puntos[a] = v; if (est.detalle) delete est.detalle[a]; }
     if (cambiados.length && (est.turno || est.pasadas) && !sinPuntos(est, actual)) est.turno = ordenar(est.puntos, est.detalle).indexOf(actual);
     anota(est, `Puntos finales de ${nombreMes(mes).toLowerCase()} guardados`);
@@ -2491,8 +2507,9 @@ $('#vista').onchange = async e => {
     const frm = e.target.form;
     mesPuntos = e.target.value;
     $('#periodo').textContent = periodo(mesPuntos);
-    const valores = estado.historico?.[mesPuntos] || estado.puntos;
-    AGENTES.forEach(a => frm.elements[a].value = num2(valores[a] ?? 0));
+    const valores = valoresDe(mesPuntos);
+    AGENTES.forEach(a => { frm.elements[a].value = num2(valores[a] ?? 0); frm.elements['d_' + a].value = estado.historico?.[PRIMERO]?.dias?.[a] ?? 0; });
+    $('#dias-mes').hidden = mesPuntos !== PRIMERO;
     delete frm.dataset.sucio;
     return;
   }
