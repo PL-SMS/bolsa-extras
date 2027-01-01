@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.56';
+const VERSION = '6.57';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','VANT','APANT','LD','CP','EX','PAT']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -1861,13 +1861,13 @@ function plantilla(anio) {
 // ---------- Vestuario (en pruebas: solo lo ve el usuario de soporte) ----------
 const VEST_PUNTOS = 500;
 const VEST_VENTANAS = [[0, 'Enero'], [4, 'Mayo'], [9, 'Octubre']];
-const VEST_CATS = ['Todo', 'Diario', 'Abrigo y lluvia', 'Calzado', 'Complementos', 'Gala'];
+const VEST_CATS = ['Todo', 'Diario', 'Abrigo y lluvia', 'Calzado', 'Fundas', 'Complementos', 'Gala'];
 // [id, nombre, categoría, dibujo, puntos]. 0 = sin precio todavía: se ponen en «Editar puntos»
 const VEST = [
   ['polomc', 'Polo manga corta', 'Diario', 'polo', 45], ['poloml', 'Polo manga larga', 'Diario', 'polo', 55],
   ['pantv', 'Pantalón táctico (verano)', 'Diario', 'pant', 40], ['panti', 'Pantalón de invierno', 'Diario', 'pant', 70],
   ['camisa', 'Camisa manga larga', 'Diario', 'polo', 0], ['inter', 'Camiseta interior', 'Diario', 'polo', 0],
-  ['gorra', 'Gorra de verano', 'Diario', 'gor', 40],
+  ['gorra', 'Gorra copy', 'Diario', 'gor', 40], ['boina', 'Boina (noche)', 'Diario', 'boi', 0],
   ['soft', 'Cazadora softshell', 'Abrigo y lluvia', 'caz', 100], ['polar', 'Polar bicolor', 'Abrigo y lluvia', 'jer', 125],
   ['anorak', 'Anorak bicolor', 'Abrigo y lluvia', 'ano', 355], ['jersey', 'Jersey cuello cisne', 'Abrigo y lluvia', 'jer', 25],
   ['agua', 'Traje de agua', 'Abrigo y lluvia', 'llu', 230], ['braga', 'Braga de cuello', 'Abrigo y lluvia', 'cue', 5],
@@ -1875,7 +1875,11 @@ const VEST = [
   ['botasagua', 'Botas de agua', 'Calzado', 'bot', 0], ['calcet', 'Calcetines', 'Calzado', 'cal', 5],
   ['cint', 'Cinturón', 'Complementos', 'cin', 35], ['chaleco', 'Chaleco reflectante', 'Complementos', 'cha', 40],
   ['guantes', 'Guantes anticorte', 'Complementos', 'gua', 20], ['funda', 'Funda de gorra', 'Complementos', 'gor', 0],
-  ['silbato', 'Silbato', 'Complementos', 'sil', 0], ['grill', 'Funda de grilletes', 'Complementos', 'fun', 0],
+  ['silbato', 'Silbato', 'Complementos', 'sil', 0],
+  ['fpist', 'Funda de pistola antihurto', 'Fundas', 'fun', 100], ['fcarg', 'Portacargador', 'Fundas', 'fun', 25],
+  ['grill', 'Funda de grilletes', 'Fundas', 'fun', 40], ['fwalk', 'Funda de walkie', 'Fundas', 'fun', 15],
+  ['flint', 'Funda de linterna', 'Fundas', 'fun', 10], ['fspray', 'Funda de spray', 'Fundas', 'fun', 5],
+  ['fdef', 'Porta defensa', 'Fundas', 'fun', 5], ['fguan', 'Portaguantes', 'Fundas', 'fun', 5],
   ['plato', 'Gorra de plato', 'Gala', 'gor', 45], ['corbata', 'Corbata', 'Gala', 'cor', 0], ['pasa', 'Pasacorbatas', 'Gala', 'cin', 0],
 ];
 const VEST_DIBUJOS = {
@@ -1887,7 +1891,7 @@ const VEST_DIBUJOS = {
   cal:'M17 6h14v18l-9 13c-5 7-15 0-10-7l5-7zM17 12h14', cue:'M13 12c6 4 16 4 22 0v24c-6 4-16 4-22 0zM13 20c6 4 16 4 22 0M13 28c6 4 16 4 22 0',
   cha:'M15 7L9 12v30h30V12l-6-5c-3 12-15 12-18 0zM24 22v20M9 31h30', gua:'M15 42V28l-7-9c3-3 6 0 9 3V9c0-4 5-4 5 0v11-14c0-4 5-4 5 0v14-11c0-4 5-4 5 0v13-7c0-4 5-4 5 0v17l-5 10v0zM15 36h18',
   sil:'M6 18h26a11 11 0 1 1-11 14v-4H6zM32 28a3 3 0 1 0 .1 0M26 11v-4', fun:'M12 12h24v28a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4zM12 21h24M24 21v6M17 12V5h14v7',
-  cor:'M19 6h10l-3 8 6 22-8 8-8-8 6-22zM22 14h4' };
+  cor:'M19 6h10l-3 8 6 22-8 8-8-8 6-22zM22 14h4', boi:'M7 30c-6-18 30-24 35-10 2 7-4 10-10 10zM10 30v5h22v-5M24 13l2-5' };
 const vestDib = k => `<svg viewBox="0 0 48 48"><path d="${VEST_DIBUJOS[k]}"/></svg>`;
 let vest = { cat:'Todo', cesta:{}, editar:false, cambia:'' };
 const vestDatos = () => dato('vestuario') || {};
