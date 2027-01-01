@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.45';
+const VERSION = '6.46';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -1082,7 +1082,7 @@ function seccionFinales() {
   const guardados = mesesGuardados(), ver = guardados.includes(mesVisto) ? mesVisto : guardados[0];
   return `<form id="finales"><label class="campo ancho"><span>Puntos del mes de</span><select name="mes">${opcionesMes(mesesElegibles(), mes)}</select><span id="periodo">${periodo(mes)}</span></label>
     ${AGENTES.map(a => `<label class="campo"><span>${a}</span><input type="text" inputmode="decimal" name="${a}" value="${num2(valores[a] ?? 0)}" autocomplete="off"></label>`).join('')}
-    <div id="dias-mes" class="ancho" ${mes === PRIMERO ? '' : 'hidden'}><h6>DÍAS TRABAJADOS (1 al 25 nov)</h6><div class="dias-mes">${AGENTES.map(a => `<label class="campo"><span>${a}</span><input type="text" inputmode="numeric" name="d_${a}" value="${estado.historico?.[PRIMERO]?.dias?.[a] ?? 0}" autocomplete="off"></label>`).join('')}</div></div>
+    <div id="dias-mes" class="ancho" ${mes === PRIMERO ? '' : 'hidden'}><label class="campo ancho"><span>Rellenar con el archivo de noviembre</span><input type="file" name="archivomes" accept=".json,application/json"></label><h6>DÍAS TRABAJADOS (1 al 25 nov)</h6><div class="dias-mes">${AGENTES.map(a => `<label class="campo"><span>${a}</span><input type="text" inputmode="numeric" name="d_${a}" value="${estado.historico?.[PRIMERO]?.dias?.[a] ?? 0}" autocomplete="off"></label>`).join('')}</div></div>
     <button class="pri ancho">Guardar puntos</button></form>
     <details class="sub" data-sec="historico" ${abiertas.has('historico') ? 'open' : ''}><summary><b>Historial de puntos</b><span class="mu">Lo que tuvo cada uno en cada mes</span></summary>
     ${ver ? `<label class="campo ancho"><span>Mes</span><select name="vermes">${opcionesMes(guardados, ver)}</select><span>${periodo(ver)}</span></label>
@@ -2503,6 +2503,18 @@ $('#vista').addEventListener('toggle', e => { const id = e.target.dataset?.sec; 
 
 $('#vista').onchange = async e => {
   if (e.target.name === 'vermes') { mesVisto = e.target.value; e.target.blur(); return pintar(); }
+  if (e.target.name === 'archivomes') {
+    const frm = e.target.form, archivo = e.target.files[0];
+    if (!archivo) return;
+    try {
+      const d = JSON.parse(await archivo.text());
+      if (d.mes !== PRIMERO || !AGENTES.every(a => typeof d.puntos?.[a] === 'number' && typeof d.dias?.[a] === 'number')) throw 0;
+      AGENTES.forEach(a => { frm.elements[a].value = num2(d.puntos[a]); frm.elements['d_' + a].value = d.dias[a]; });
+      frm.dataset.sucio = '1';
+      alert('Rellenado. Revisa los datos y pulsa «Guardar puntos».');
+    } catch { alert('Ese no es el archivo de noviembre.'); }
+    return;
+  }
   if (e.target.name === 'mes' && e.target.closest('#finales')) {
     const frm = e.target.form;
     mesPuntos = e.target.value;
