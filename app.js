@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.49';
+const VERSION = '6.50';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -118,7 +118,8 @@ const guardarMotivo = (id, texto) => EN_LINEA ? escribirMotivo(id, texto) : guar
 let escribirMotivo = () => {};
 const POS = { TM:1, TT:2, TN:3 };
 const lista = () => Object.entries(estado.ofertas || {}).sort((a, b) => a[1].fecha.localeCompare(b[1].fecha) || POS[a[1].turno] - POS[b[1].turno]);
-const pasado = o => EN_LINEA && o.fecha < iso(new Date());
+// Un turno cogido sale de Pendientes al terminar (06-14, 14-22, 22-06); uno libre, además, al cambiar de día
+const pasado = o => EN_LINEA && (acabado(o.fecha, o.turno, true) || (!o.agente && o.fecha < iso(new Date())));
 // Los turnos ya pasados no salen en las listas; se conservan guardados y en el cuadrante
 const vigentes = () => lista().filter(([, o]) => !pasado(o));
 const libres = () => vigentes().filter(([, o]) => !o.agente);
