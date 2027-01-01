@@ -3,9 +3,10 @@
 //   { h1, sub, hoja, salto }            título (hoja = pestaña del Excel; salto = página nueva)
 //   { h2 }                              rótulo de apartado
 //   { cols:[{ t, u, eur }], filas:[{ c:[…], suma, nota }] }   tabla sobre una rejilla de 16 columnas
-//   { total:[rótulo, importe] }         franja con el total
+//   { total:[rótulo, importe, unidad] }  franja con el total (en euros si no se dice otra unidad)
 //   { firmas:[izquierda, derecha] }
 export const dinero = v => (+v).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+,)/g, '.');
+export const totalTexto = ([, v, unidad]) => unidad ? `${v} ${unidad}` : `${dinero(v)} €`;
 const celdaTexto = (v, col) => typeof v === 'number' && col.eur ? dinero(v) : String(v);
 
 const logo = new Image(); logo.src = 'escudo.png';
@@ -74,7 +75,7 @@ export function pdf(partes, pie) {
     } else if (p.total) {
       sitio(34); y += 4; caja(42, y, 511, 26, AZUL);
       texto(p.total[0], 52, y + 17, 11, { negrita:true, color:BLANCO });
-      texto(`${dinero(p.total[1])} €`, 543, y + 17, 12, { negrita:true, color:BLANCO, alin:'der' });
+      texto(totalTexto(p.total), 543, y + 17, 12, { negrita:true, color:BLANCO, alin:'der' });
       y += 34;
     } else if (p.firmas) {
       sitio(80); y += 56;
@@ -146,7 +147,7 @@ export function docx(partes, pie) {
           : fila(f.c.map((v, k) => celda(a[k], parr(texto(celdaTexto(v, p.cols[k]), { s:8.5, b:f.suma || k === f.c.length - 1 }), { alin:p.cols[k].eur ? 'right' : 'center' }), { fondo:f.suma ? 'F0E3BD' : n % 2 ? 'F4F6FA' : '' })).join(''))).join(''));
       cuerpo += parr('');
     } else if (p.total) cuerpo += tabla([7000, 3192], fila(celda(7000, parr(texto(p.total[0], { s:11, b:true, color:'FFFFFF' }), { antes:60, despues:60 }), { fondo:'14213D', bordes:'' })
-      + celda(3192, parr(texto(`${dinero(p.total[1])} €`, { s:12, b:true, color:'FFFFFF' }), { alin:'right' }), { fondo:'14213D', bordes:'' }))) + parr('');
+      + celda(3192, parr(texto(totalTexto(p.total), { s:12, b:true, color:'FFFFFF' }), { alin:'right' }), { fondo:'14213D', bordes:'' }))) + parr('');
     else if (p.firmas) cuerpo += parr('', { antes:1000 }) + tabla([3400, 3392, 3400], fila([p.firmas[0], '', p.firmas[1]].map(f => celda(f ? 3400 : 3392, parr(f ? texto(f) : '', { alin:'center' }), { bordes:f ? borde('top', 6, '14213D') : '' })).join('')));
   });
   cuerpo += `<w:sectPr><w:headerReference w:type="default" r:id="rId1"/><w:footerReference w:type="default" r:id="rId2"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1900" w:right="850" w:bottom="900" w:left="850" w:header="500" w:footer="400" w:gutter="0"/></w:sectPr>`;
@@ -233,7 +234,7 @@ export function xlsx(partes, pie) {
         if (f.nota) return h.pon(0, 16, f.nota, 'nota');
         f.c.forEach((v, k) => h.pon(inicio[k], p.cols[k].u, v, p.cols[k].eur && typeof v === 'number' ? (f.suma ? 'eursuma' : n % 2 ? 'eurc' : 'eur') : f.suma ? 'suma' : n % 2 ? 'tdc' : 'td'));
       });
-    } else if (p.total) { h.fila(); h.fila(); h.pon(0, 11, p.total[0], 'total'); h.pon(11, 5, p.total[1], 'totaleur'); }
+    } else if (p.total) { h.fila(); h.fila(); h.pon(0, 11, p.total[0], 'total'); h.pon(11, 5, p.total[2] ? totalTexto(p.total) : p.total[1], 'totaleur'); }
     else if (p.firmas) { h.fila(); h.fila(); h.fila(); h.fila(); h.pon(0, 6, p.firmas[0], 'firma'); h.pon(10, 6, p.firmas[1], 'firma'); }
   });
   const tipo = 'application/vnd.openxmlformats-officedocument.';

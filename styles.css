@@ -559,3 +559,5 @@ details.mdf[open]{padding-bottom:13px}
 .vfiltros{display:flex;gap:8px;margin-bottom:4px}.vfiltros select{flex:1;min-width:0;margin:0}
 details.vped>summary{list-style:none;cursor:pointer}details.vped>summary::-webkit-details-marker{display:none}.vped .vcab .vrotulo{margin-top:2px}
 .vtabla{width:100%;border-collapse:collapse;font-size:12.5px}.vtabla th,.vtabla td{padding:7px 2px;text-align:center;border:0;border-bottom:1px solid #ffffff14;background:none;position:static}.vtabla th{color:var(--mu);font-weight:600}.vtabla td:last-child{color:var(--oro);font-weight:800}.vtabla button{margin:0;padding:4px 9px;font-size:12.5px;min-height:0}
+.vit .vx{flex:none;width:30px;height:30px;min-height:0;margin:0;padding:0;font-size:13px;border-radius:9px;background:none;border:1px solid #ff6b6b88;color:#ffaaaa}
+.vq{color:#ffaaaa;margin-top:6px;font-size:12.5px}#hoja textarea[name=motivo]{width:100%;margin:5px 0 0}
