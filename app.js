@@ -12,14 +12,14 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.50';
+const VERSION = '6.52';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
-const AUSENCIAS = ['ND','BJ','HOS','V','AP','CP','EX']; // art. 8: no se les convoca
+const AUSENCIAS = ['ND','BJ','HOS','V','AP','LD','CP','EX']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
 // Servicios de especial consideración (Reglamento de servicios extraordinarios, art. 4.3): mes-día y turnos
 const ESPECIALES = { '12-24':['TM','TT','TN'], '12-25':['TM','TT','TN'], '12-31':['TM','TT','TN'], '01-01':['TM','TT'], '01-05':['TT','TN'], '01-06':['TM','TT'] };
 const especial = o => ESPECIALES[o.fecha.slice(5)]?.includes(o.turno) ? '<div class="especial">★ Especial consideración</div>' : '';
-const CODIGOS = { M:'Mañana', T:'Tarde', N:'Noche', MT:'10 a 18 h', L:'Libre', V:'Vacaciones', AP:'Asuntos pr.', BJ:'Baja', CP:'Compens.', HF:'Formación', EX:'Examen', HOS:'Hospital', OF:'Oficial' };
+const CODIGOS = { M:'Mañana', T:'Tarde', N:'Noche', MT:'10 a 18 h', L:'Libre', V:'Vacaciones', AP:'Asuntos pr.', LD:'Libre Disp.', BJ:'Baja', CP:'Compens.', HF:'Formación', EX:'Examen', HOS:'Hospital', OF:'Oficial' };
 // Online no se guardan motivos de salud: solo "No disponible"
 if (EN_LINEA) { delete CODIGOS.BJ; delete CODIGOS.HOS; CODIGOS.ND = 'No disponible'; }
 const PRIVADOS = ['BJ','HOS'];
@@ -89,16 +89,19 @@ function historicoUnido() {
   }
   return histUnido;
 }
+// V y AP son solo de los inspectores: en oficiales y agentes, las dos cuentan como LD (Libre Disposición)
+const esInspector = a => a[0] === 'J';
+const tipoDe = (a, c) => !esInspector(a) && (c === 'V' || c === 'AP') ? 'LD' : c;
 function casilla(a, fecha, e = estado) {
   if (enHistorico(fecha)) {
     const puesta = e.cambios?.[a + '_' + fecha], h = (puesta?.perm ? puesta : null) || historicoUnido()[a + '_' + fecha] || puesta || {};
-    return { c:h.c || 'L', c2:h.c2 || '', h:'', x:h.x || '', manual:h.x || '', ofertas:[] };
+    return { c:tipoDe(a, h.c || 'L'), c2:h.c2 || '', h:'', x:h.x || '', manual:h.x || '', ofertas:[] };
   }
   const m = e.cambios?.[a + '_' + fecha] || {};
   const ofertas = Object.entries(e.ofertas || {}).filter(([, o]) => o.agente === a && o.fecha === fecha);
   const manual = m.x || '';
   const x = [...'MTN'].filter(l => manual.includes(l) || ofertas.some(([, o]) => o.turno[1] === l)).join('');
-  return { c: m.c || base(a, fecha), c2: m.c2 || '', h: m.h || '', x, manual, ofertas };
+  return { c: tipoDe(a, m.c || base(a, fecha)), c2: m.c2 || '', h: m.h || '', x, manual, ofertas };
 }
 
 function leer(k) { try { return localStorage.getItem(k); } catch { return null; } }
@@ -139,7 +142,7 @@ const leToca = () => abierta() ? elige(estado) : '';
 const dia = f => new Date(f + 'T12:00').toLocaleDateString('es-ES', { weekday:'long', day:'numeric', month:'short' });
 
 // ---------- Por qué un agente no puede coger un turno ('' si puede) ----------
-const MOTIVOS = { ND:'no estás disponible', V:'estás de vacaciones', AP:'tienes un asunto propio', BJ:'estás de baja', CP:'estás de compensación', HF:'tienes formación', EX:'tienes un examen', HOS:'estás en hospital', OF:'tienes servicio oficial' };
+const MOTIVOS = { ND:'no estás disponible', V:'estás de vacaciones', AP:'tienes un asunto propio', LD:'tienes un día de libre disposición', BJ:'estás de baja', CP:'estás de compensación', HF:'tienes formación', EX:'tienes un examen', HOS:'estás en hospital', OF:'tienes servicio oficial' };
 // Descanso: la noche de un día acaba a la mañana siguiente. Solo el inspector puede saltarlo, con autorización del jefe
 function descanso(e, a, o) {
   const vecino = dias => { const d = new Date(o.fecha + 'T12:00'); d.setDate(d.getDate() + dias); return casilla(a, iso(d), e); };
@@ -761,7 +764,7 @@ const vistas = {
       [...MANDOS, ...[...AGENTES, ...FUERA].sort((x, y) => x.slice(2) - y.slice(2))]
         .map(a => `<tr class="${a === yo ? 'yo' : ''}"><th>${a}</th>${fechas.map(d => celda(a, d)).join('')}</tr>`).join('')}</table></div>
     <div class="grupos">${[['Grupo 1', GRUPO1], ['Grupo 2', GRUPO2]].map(([nombre, g]) => `<div class="card"><b>${nombre}</b><p>${g.map(a => `<span>${a}</span>`).join('')}</p></div>`).join('')}</div>
-    <div class="leyenda">${ley('M','Mañana')}${ley('T','Tarde')}${ley('N','Noche')}<i><s class="c-MT">M/T</s>Intermedio (oficiales)</i>${ley('V','Vacaciones')}${ley('AP','Asuntos propios')}${ley('CP','Compensación')}${ley('HF','Formación')}${ley('EX','Examen')}${ley('OF','Oficial')}${gestor() && !EN_LINEA ? ley('BJ','Baja') + ley('HOS','Hospital') : ley('ND','No disponible')}<i><s class="celda extra" style="height:22px;width:26px;color:var(--rojo)!important">N</s>Turno extra</i></div>`;
+    <div class="leyenda">${ley('M','Mañana')}${ley('T','Tarde')}${ley('N','Noche')}<i><s class="c-MT">M/T</s>Intermedio (oficiales)</i>${ley('LD','Libre Disposición')}${ley('V','Vacaciones (inspectores)')}${ley('AP','Asuntos propios (inspectores)')}${ley('CP','Compensación')}${ley('HF','Formación')}${ley('EX','Examen')}${ley('OF','Oficial')}${gestor() && !EN_LINEA ? ley('BJ','Baja') + ley('HOS','Hospital') : ley('ND','No disponible')}<i><s class="celda extra" style="height:22px;width:26px;color:var(--rojo)!important">N</s>Turno extra</i></div>`;
   },
   ajustes() {
     const fila = (t, sub, accion, der = '›') => `<button class="card fila ajuste" data-a="${accion}"><span><b>${t}</b><span class="mu">${sub}</span></span><span class="mu">${der}</span></button>`;
@@ -1599,7 +1602,7 @@ function mesesDe(y, mesHoy, jefe, extras) {
   }).join('');
   return meses ? desplegable('anio' + y, 'card', `<b>${y}</b><span class="mu">mes a mes</span>`, meses) : '';
 }
-const TEXTO_TURNO = { V:'Vacaciones', AP:'Asuntos propios', CP:'Compensación', HF:'Horas de Formación', EX:'Examen' };
+const TEXTO_TURNO = { V:'Vacaciones', AP:'Asuntos propios', LD:'Libre Disposición', CP:'Compensación', HF:'Horas de Formación', EX:'Examen' };
 const diasMes = m => Array.from({ length:new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate() }, (_, i) => `${m}-${String(i + 1).padStart(2, '0')}`);
 // ---------- Mi cuadrante (solo lectura) y permisos ----------
 let mesMio = EN_LINEA ? new Date(new Date().getFullYear(), new Date().getMonth(), 1) : new Date(2026, 11, 1), verA = '';
@@ -1615,7 +1618,8 @@ function miCuadrante() {
   return `<div class="card micua">${elegirQuien()}<div class="fila"><button type="button" data-a="micua" data-n="-1" aria-label="Mes anterior">‹</button><b>Mi cuadrante · ${nomMes(m).replace(' de ', ' ')}</b><button type="button" data-a="micua" data-n="1" aria-label="Mes siguiente">›</button></div>
     <div class="mc">${['L','M','X','J','V','S','D'].map(d => `<small>${d}</small>`).join('')}${'<i></i>'.repeat(hueco)}${dias}</div></div>`;
 }
-const PERMISOS = ['V','AP','CP','HF','EX'];
+const PERMISOS = ['V','AP','LD','CP','HF','EX'];
+const permisosDe = a => PERMISOS.filter(c => esInspector(a) ? c !== 'LD' : c !== 'V' && c !== 'AP');
 const fichaPermiso = (a, anio) => dato('permisos')?.[anio]?.[cuenta(a)];
 // Los permisos de un año se gastan hasta el 31 de enero siguiente; los exámenes cuentan en el año en que son
 const anioDePermiso = d => String(d.getFullYear() - (d.getMonth() === 0 ? 1 : 0));
@@ -1624,25 +1628,30 @@ function diasPermiso(a, anio) {
   for (const mes_ of [...Array(12)].map((_, i) => `${anio}-${String(i + 1).padStart(2, '0')}`).concat(`${sig}-01`))
     diasMes(mes_).forEach(f => {
       const c = casilla(a, f).c, enero = f.slice(5, 7) === '01', propio = f.startsWith(anio);
-      if (!PERMISOS.includes(c) || quita[f] === c) return;
-      if (c === 'EX' ? propio : !enero ? true : propio ? r?.enero?.[f] === c : nuevo[f] !== c) l.push({ f, c });
+      if (!PERMISOS.includes(c) || tipoDe(a, quita[f]) === c) return;
+      if (c === 'EX' ? propio : !enero ? true : propio ? tipoDe(a, r?.enero?.[f]) === c : tipoDe(a, nuevo[f]) !== c) l.push({ f, c });
     });
   // Días puestos desde Gestión que no salen en el cuadrante
-  Object.entries(r?.extra || {}).forEach(([id, x]) => l.push({ f:x.f, c:x.c, id }));
+  Object.entries(r?.extra || {}).forEach(([id, x]) => l.push({ f:x.f, c:tipoDe(a, x.c), id }));
   return l.sort((x, y) => x.f.localeCompare(y.f));
 }
 // Vacaciones de más: art. 11 del Acuerdo (15, 20, 25 y 30 años). Asuntos propios: DA 14.ª TREBEP, desde el 6.º trienio
 const vacAntiguedad = anios => [15, 20, 25, 30].filter(x => anios >= x).length;
 const apAntiguedad = anios => { const t = Math.floor(anios / 3); return t >= 8 ? t - 5 : t >= 6 ? 2 : 0; };
 // V y AP se apuntan indistintamente: lo que sobra de uno gasta del otro, y la antigüedad se gasta la última
-function saldoPermisos(dias, r) {
+function saldoPermisos(dias, r, a) {
   const n = c => dias.filter(d => d.c === c).length, bv = +r.v || 0, ba = +r.ap || 0, anios = +r.anios || 0, ant = vacAntiguedad(anios) + apAntiguedad(anios);
+  const comp = Object.keys(r.comp || {}).length;
+  const otros = [['HF', 'Horas de Formación', +r.hf || 0, n('HF')], ['CP', 'Compensados', comp, n('CP')], ['EX', 'Exámenes', null, n('EX')]];
+  if (!esInspector(a)) { // oficiales y agentes: una sola bolsa de LD (lo que antes eran V y AP); la antigüedad se gasta la última
+    const bl = bv + ba, cl = Math.min(n('LD'), bl);
+    return { libres:[['LD', 'Libre Disposición', bl, cl], ['+A', 'Antigüedad', ant, n('LD') - cl]], otros, quedan:bl + ant - n('LD') };
+  }
   let cv = Math.min(n('V'), bv), ca = Math.min(n('AP'), ba), sv = n('V') - cv, sa = n('AP') - ca;
   const x = Math.min(sv, ba - ca); ca += x; sv -= x;
   const y = Math.min(sa, bv - cv); cv += y; sa -= y;
-  const comp = Object.keys(r.comp || {}).length;
   return { libres:[['V', 'Vacaciones', bv, cv], ['AP', 'Asuntos propios', ba, ca], ['+A', 'Antigüedad', ant, sv + sa]],
-    otros:[['HF', 'Horas de Formación', +r.hf || 0, n('HF')], ['CP', 'Compensados', comp, n('CP')], ['EX', 'Exámenes', null, n('EX')]],
+    otros,
     quedan:bv + ba + ant - n('V') - n('AP') };
 }
 const sigla = c => `<s class="c-${c === '+A' ? 'ant' : c}">${c}</s>`;
@@ -1661,7 +1670,7 @@ function misPermisos(anio) {
   const a = gestor() ? miCodigo() : yo, hoy = iso(new Date()), usados = {};
   const soloPerm = new Set();
   diasPermiso(a, anio).filter(d => d.f <= hoy).forEach(d => { (usados[d.c] ||= []).push(d.f); if (d.id) soloPerm.add(d.c + d.f); });
-  const hay = PERMISOS.filter(c => usados[c]), total = hay.reduce((n, c) => n + usados[c].length, 0);
+  const hay = permisosDe(a).filter(c => usados[c]), total = hay.reduce((n, c) => n + usados[c].length, 0);
   const hoja = (f, c) => { const d = new Date(f + 'T12:00'), t = o => d.toLocaleDateString('es-ES', o).replace('.', '');
     return `<span class="hoja"><em class="c-${c}">${t({ month:'short' }).slice(0, 3)}</em><b>${d.getDate()}</b><small>${soloPerm.has(c + f) ? 'solo perm.' : t({ weekday:'short' })}</small></span>`; };
   const concepto = c => {
@@ -1673,7 +1682,7 @@ function misPermisos(anio) {
       <span class="pm-total"><b>${total}</b><small>${total === 1 ? 'día cogido' : 'días cogidos'}</small></span></span>
     <span class="pm-barra">${hay.map(c => `<i class="c-${c}" style="flex:${usados[c].length}"></i>`).join('')}</span>
     <span class="pm-leyenda">${hay.map(c => `<small><i class="c-${c}"></i>${c} <b>${usados[c].length}</b></small>`).join('')}<small class="ver"></small></span>`,
-    `<p class="mu">Los de ${anio} se gastan hasta el 31 de enero de ${Number(anio) + 1}.</p>` + PERMISOS.map(concepto).join(''));
+    `<p class="mu">Los de ${anio} se gastan hasta el 31 de enero de ${Number(anio) + 1}.</p>` + permisosDe(a).map(concepto).join(''));
 }
 
 // Gestión › Permisos: lo rellena la Jefatura para cada persona y año
@@ -1691,17 +1700,17 @@ function borradorPermiso() {
   }
   return permBorrador;
 }
-const quienYAnio = (a, anio, anios) => `<div class="pdoble"><label class="campo"><span>Funcionario</span><select name="permquien">${TODOS().map(x => `<option ${x === a ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+const quienYAnio = (a, anio, anios) => `<div class="pdoble"><label class="campo"><span>Funcionario</span><select name="permquien">${[['Mandos · Inspectores', x => x[0] === 'J'], ['Mandos · Oficiales', x => x[0] === 'O'], ['Agentes', x => x[0] === 'A']].map(([t, es]) => `<optgroup label="${t}">${TODOS().filter(es).map(x => `<option ${x === a ? 'selected' : ''}>${x}</option>`).join('')}</optgroup>`).join('')}</select></label>
   ${anios ? `<label class="campo"><span>Año</span><select name="permanio">${anios.map(x => `<option ${x === anio ? 'selected' : ''}>${x}</option>`).join('')}</select></label>` : ''}</div>`;
 function panelPermisos() {
-  const a = personaPermisos(), anio = anioPermisos(), b = borradorPermiso(), r = b.r, dias = diasPermiso(a, anio), s = saldoPermisos(dias, r);
+  const a = personaPermisos(), anio = anioPermisos(), b = borradorPermiso(), r = b.r, dias = diasPermiso(a, anio), s = saldoPermisos(dias, r, a);
   const paso = (campo, n) => `<span class="paso"><button data-a="perm" data-c="${campo}" data-n="-1" aria-label="Uno menos">−</button><b>${n}</b><button data-a="perm" data-c="${campo}" data-n="1" aria-label="Uno más">+</button></span>`;
   const celda_p = (c, t, campo) => `<div class="pdos"><span>${sigla(c)}<b>${t}</b></span>${paso(campo, r[campo])}</div>`;
   const anios = [...new Set(['2026', '2027', anioDePermiso(new Date())])].sort();
   const comp = Object.entries(r.comp);
   return `${quienYAnio(a, anio, anios)}
-    <div class="pcaja"><h4 class="rot">1 · PERMISO OFICIAL</h4><div class="pgrid">${celda_p('V', 'Vacaciones', 'v')}${celda_p('AP', 'Asuntos propios', 'ap')}${celda_p('+A', 'Años de servicio', 'anios')}${celda_p('HF', 'Horas de Formación', 'hf')}</div></div>
-    <div class="pcaja"><h4 class="rot">2 · VACACIONES Y ASUNTOS PROPIOS</h4>${tablaSaldo(s.libres, false, true)}</div>
+    <div class="pcaja"><h4 class="rot">1 · PERMISO OFICIAL</h4><div class="pgrid">${esInspector(a) ? celda_p('V', 'Vacaciones', 'v') + celda_p('AP', 'Asuntos propios', 'ap') : `<div class="pdos"><span>${sigla('LD')}<b>Libre Disposición</b></span>${paso('ld', (+r.v || 0) + (+r.ap || 0))}</div>`}${celda_p('+A', 'Años de servicio', 'anios')}${celda_p('HF', 'Horas de Formación', 'hf')}</div></div>
+    <div class="pcaja"><h4 class="rot">2 · ${esInspector(a) ? 'VACACIONES Y ASUNTOS PROPIOS' : 'LIBRE DISPOSICIÓN'}</h4>${tablaSaldo(s.libres, false, true)}</div>
     <div class="pcaja"><h4 class="rot">3 · OTROS PERMISOS</h4><p class="mu">Van aparte, no restan de los de arriba</p>${tablaSaldo(s.otros, false)}
       ${comp.map(([id, x]) => `<div class="linea"><span>Día compensado · ${esc(x.m)}</span><button data-a="permquita" data-id="${esc(id)}" aria-label="Quitar">✕</button></div>`).join('')}
       <div class="compensa"><select name="permmotivo"><option>Tiro</option><option>Santa Rita</option><option>Otro</option></select><button data-a="permcomp">＋ Dar día compensado</button></div></div>
@@ -1724,6 +1733,7 @@ function panelDias() {
   const a = personaPermisos();
   if (mdf.a !== a) mdf = { a, anio:aniosEnCurso()[0], modo:'add', tipo:'AP', fecha:'', mes:mesInicial(aniosEnCurso()[0]), cuad:puedeCuadrante() };
   const anio = mdf.anio, dias = diasPermiso(a, anio);
+  if (!permisosDe(a).includes(mdf.tipo)) mdf.tipo = esInspector(a) ? 'AP' : 'LD';
   const campoAnio = `<select name="mdfanio" aria-label="Año del permiso">${aniosEnCurso().map(x => `<option ${x === anio ? 'selected' : ''}>${x}</option>`).join('')}</select>`;
   const larga = f => new Date(f + 'T12:00').toLocaleDateString('es-ES', { weekday:'long', day:'numeric', month:'long' });
   const corta = f => new Date(f + 'T12:00').toLocaleDateString('es-ES', { weekday:'short', day:'numeric', month:'short' }).replace(',', '');
@@ -1737,7 +1747,7 @@ function panelDias() {
     const ya = mdf.fecha && dias.find(d => d.f === mdf.fecha);
     const fuera = mdf.fecha && (mdf.fecha < anio + '-01-01' || mdf.fecha > (Number(anio) + 1) + (mdf.tipo === 'EX' ? '-00' : '-01-31'));
     const pega = ya ? `Ese día ya tiene ${ya.c} contado en ${anio}.` : fuera ? `Con permisos de ${anio} no se puede coger ese día.` : '';
-    cuerpo = `<h4 class="rot">1 · QUÉ PERMISO</h4><div class="mdf-tipos">${PERMISOS.map(c => b('tipo', c, mdf.tipo === c ? 'on' : '', `<s class="c-${c}">${c}</s><small>${TEXTO_TURNO[c].replace('Horas de ', '').replace('Asuntos propios', 'Asuntos p.').replace('Compensación', 'Compens.')}</small>`)).join('')}</div>
+    cuerpo = `<h4 class="rot">1 · QUÉ PERMISO</h4><div class="mdf-tipos">${permisosDe(a).map(c => b('tipo', c, mdf.tipo === c ? 'on' : '', `<s class="c-${c}">${c}</s><small>${TEXTO_TURNO[c].replace('Horas de ', '').replace('Asuntos propios', 'Asuntos p.').replace('Compensación', 'Compens.').replace('Libre Disposición', 'Libre disp.')}</small>`)).join('')}</div>
       <h4 class="rot">2 · AÑO DEL PERMISO</h4>${campoAnio}
       <h4 class="rot">3 · ASIGNAR DÍA</h4><div class="mdf-cal"><div class="mdf-nav">${b('mes', -1, '', '‹')}<b>${new Date(mdf.mes + '-15T12:00').toLocaleDateString('es-ES', { month:'long', year:'numeric' })}</b>${b('mes', 1, '', '›')}</div>
       <div class="mdf-dias">${['L','M','X','J','V','S','D'].map(x => `<small>${x}</small>`).join('')}${'<i></i>'.repeat(hueco)}${dm.map(f => { const k = casillaTxt(f); return b('dia', f, `c-${k.c} ${f === mdf.fecha ? 'sel' : ''}`, `<em>${+f.slice(8)}</em>${esc(k.s)}`); }).join('')}</div></div>
@@ -1821,7 +1831,7 @@ function quitarDia(a, f, c, id) {
 let verPlantilla = false;
 const botonPlantilla = () => `<button class="entrada" data-a="plantilla"><img src="escudo.png" alt=""><span><b>Permisos de la plantilla</b><small>Solo Jefatura</small></span><i>›</i></button>`;
 function plantilla(anio) {
-  const todos = TODOS().map(a => { const d = diasPermiso(a, anio), r = fichaPermiso(a, anio); return { a, d, por:c => d.filter(x => x.c === c), s:r && r.v != null ? saldoPermisos(d, r) : null }; });
+  const todos = TODOS().map(a => { const d = diasPermiso(a, anio), r = fichaPermiso(a, anio); return { a, d, por:c => d.filter(x => x.c === c), s:r && r.v != null ? saldoPermisos(d, r, a) : null }; });
   const max = Math.max(1, ...todos.map(x => x.d.length)), suma_ = c => todos.reduce((n, x) => n + x.por(c).length, 0);
   const corta = f => new Date(f + 'T12:00').toLocaleDateString('es-ES', { day:'numeric', month:'short' });
   const tarjeta = x => desplegable('pl' + x.a, 'persona', `<span class="dv">${divisa(x.a[0] === 'J', x.a[0] === 'O')}${x.a === 'J-1' ? distintivo : ''}</span>
@@ -1831,7 +1841,7 @@ function plantilla(anio) {
     `<div class="fechas">${PERMISOS.map(c => x.por(c).length ? `<div>${sigla(c)}<span>${x.por(c).map(d => corta(d.f)).join(' · ')}</span></div>` : '').join('') || '<p class="mu">Ninguno apuntado</p>'}${x.a === 'O-3' && anio === '2026' ? '<p class="mu">Hasta el 18 de mayo, como agente A-18</p>' : ''}</div>`);
   return `<div class="botones"><button data-a="plantilla">‹ Volver al cuadrante</button></div>
     <div class="cabeza"><div><img src="escudo.png" alt=""><span><b>Permisos de la plantilla</b><small>Policía Local · San Miguel de Salinas</small></span><em>${anio}</em></div>
-      <div class="pdatos">${[[todos.reduce((n, x) => n + x.d.length, 0), 'días apuntados'], [suma_('V'), 'de vacaciones'], [suma_('AP'), 'de asuntos propios']].map(([n, t]) => `<div><b>${n}</b><small>${t}</small></div>`).join('')}</div></div>
+      <div class="pdatos">${[[todos.reduce((n, x) => n + x.d.length, 0), 'días apuntados'], [suma_('LD'), 'de libre disposición'], [suma_('V') + suma_('AP'), 'V y AP (inspectores)']].map(([n, t]) => `<div><b>${n}</b><small>${t}</small></div>`).join('')}</div></div>
     <h4 class="rot">MANDOS</h4>${todos.filter(x => x.a[0] !== 'A').map(tarjeta).join('')}<h4 class="rot">AGENTES</h4>${todos.filter(x => x.a[0] === 'A').map(tarjeta).join('')}`;
 }
 
@@ -2482,7 +2492,7 @@ $('#vista').onclick = async e => {
   }
   if (a === 'sugenviar') return mandarSugerencia();
   if (a === 'plantilla') { verPlantilla = !verPlantilla; pintar(); return scrollTo(0, 0); }
-  if (a === 'perm' && gestor()) { const b = borradorPermiso(); b.r[t.dataset.c] = Math.max(0, Math.min(60, b.r[t.dataset.c] + Number(t.dataset.n))); b.sucio = true; return pintar(); }
+  if (a === 'perm' && gestor()) { const b = borradorPermiso(); if (t.dataset.c === 'ld') Object.assign(b.r, { v:Math.max(0, Math.min(90, (+b.r.v || 0) + (+b.r.ap || 0) + Number(t.dataset.n))), ap:0 }); else b.r[t.dataset.c] = Math.max(0, Math.min(60, b.r[t.dataset.c] + Number(t.dataset.n))); b.sucio = true; return pintar(); }
   if (a === 'permcomp' && gestor()) { const b = borradorPermiso(); b.r.comp['c' + Date.now()] = { m:$('#vista [name=permmotivo]').value }; b.sucio = true; document.activeElement.blur(); return pintar(); }
   if (a === 'permquita' && gestor()) { const b = borradorPermiso(); delete b.r.comp[t.dataset.id]; b.sucio = true; return pintar(); }
   if (a === 'permguardar' && gestor()) return guardarPermiso();

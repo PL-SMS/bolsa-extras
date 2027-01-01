@@ -46,7 +46,7 @@ function interpretar(celdas, textos, mes, anio) {
           if (color === 'ff0000' || color === '00ff00') extra += letras; else ordinario += letras;
         } else if (color !== 'ff0000') otro += v;
       });
-      return { fecha, ordinario, extra, noDisponible:!!otro, codigo:['V','AP','CP','HF','EX'].includes(otro) ? otro : 'ND' };
+      return { fecha, ordinario, extra, noDisponible:!!otro, codigo:['V','AP','LD','CP','HF','EX'].includes(otro) ? otro : 'ND' };
     });
     bloquearPalabras(dias, celdas[i], columnas);
     return { agente:textos[i][col].trim(), dias };
