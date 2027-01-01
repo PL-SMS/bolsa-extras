@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.60';
+const VERSION = '6.61';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','VANT','APANT','LD','CP','EX','PAT']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -307,7 +307,8 @@ async function conectar() {
       // Permisos: la Jefatura los lee enteros; cada uno, solo los suyos
       if (gestor()) oir('permisos', v => extra.permisos = v || {});
       else for (const anio of new Set([2026, 2027, Number(anioDePermiso(new Date())), Number(anioDePermiso(new Date())) + 1])) oir(`permisos/${anio}/${n}`, v => (extra.permisos[anio] ||= {})[n] = v);
-      if (n === clave(SOPORTE)) { oir('sugerencias', v => extra.sugerencias = v || {}); oir('vestuario', v => extra.vestuario = v || {}); }
+      if (n === clave(SOPORTE)) oir('sugerencias', v => extra.sugerencias = v || {});
+      if (vestVe()) oir('vestuario', v => extra.vestuario = v || {});
       oir('leidos', v => { extra.leidos = v || {}; extra.leidosListo = true; });
       if (jefe) {
         oir('privado/precios', v => extra.precios = v);
@@ -696,7 +697,7 @@ const vistas = {
       ${oficial() ? '' : `<div class="box ${toca === yo && !parada ? 'tuyo' : ''}"><div class="r"><div class="t grande_"><b><span class="luz ${cabeza[0]}"></span>${cabeza[1]}</b><small>${cabeza[2]}</small></div><button class="btn2 pri" data-a="ir" data-v="${jefe ? 'gestion' : 'turnos'}">${jefe ? 'Gestionar' : toca === yo && !parada ? 'Elegir' : 'Ver turnos'}</button></div></div>`}
       <div class="g2">${tarjetas}</div>${extra}
       <h6>TABLÓN DE AVISOS</h6>${caja((avisos || '<div class="r"><p class="mu">No hay avisos.</p></div>') + (jefe || oficial() ? formNota('aviso', 'Escribe el aviso') : ''))}
-      ${jefe ? '' : `<h6>MI AGENDA</h6>${caja(postits(misNotas(), 'quitarnota') + formNota('mia', 'Escribe tu nota'))}<p class="mu">La agenda solo se guarda en este móvil. No escribas datos de terceros.</p>`}`;
+      ${jefe ? '' : `<h6>MI AGENDA</h6>${caja(postits(misNotas(), 'quitarnota') + formNota('mia', 'Escribe tu nota'))}<p class="mu">La agenda solo se guarda en este móvil. No escribas datos de terceros.</p>`}${documentacion()}`;
   },
   turnos() {
     const toca = leToca(), parada = !!estado.parada;
@@ -722,16 +723,6 @@ const vistas = {
     };
     const v = enTurnos(), grupos = [['TURNOS LIBRES', v.filter(([, o]) => !o.agente)], ['CUBIERTOS', v.filter(([, o]) => o.agente)]];
     return h + (grupos.filter(([, l]) => l.length).map(([n, l]) => `<h6>${n} · ${l.length}</h6>${caja(l.map(turno).join(''))}`).join('') || '<p class="mu">No hay turnos publicados.</p>');
-  },
-  docs() {
-    const docs = [...(estado.docs || [])].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-    const tipo = d => /reglamento|acuerdo|convenio/i.test(d.nombre) ? 0 : /manual|ayuda/i.test(d.nombre) ? 2 : 1;
-    const una = d => `<div class="r doc" data-n="${esc(llano(d.nombre))}" ${llano(d.nombre).includes(llano(filtro)) ? '' : 'hidden'}><a href="${esc(esDrive(d.url) ? d.url : '#')}" target="_blank" rel="noopener">${ico('doc')}<span class="t"><b>${esc(d.nombre)}</b><small>Abrir en Drive</small></span></a>${gestor() ? `<button data-a="quitardoc" data-id="${esc(d.id)}" aria-label="Quitar ${esc(d.nombre)}">✕</button>` : '<span class="go">›</span>'}</div>`;
-    const grupos = ['REGLAMENTOS Y ACUERDOS', 'DOCUMENTOS', 'AYUDA'].map((n, i) => { const l = docs.filter(d => tipo(d) === i); return l.length ? `<h6>${n}</h6>${caja(l.map(una).join(''))}` : ''; }).join('');
-    return `${docs.length ? `<input type="search" id="buscar" placeholder="Buscar documento" aria-label="Buscar documento" value="${esc(filtro)}">` : ''}
-    ${grupos || caja(`<div class="r"><p class="mu">${gestor() ? 'Aún no hay enlaces. Añade el primero abajo.' : 'Aún no hay documentos.'}</p></div>`)}
-    ${gestor() ? `<h6>AÑADIR ENLACE</h6><div class="box pad"><form id="doc"><label class="campo ancho"><span>Nombre</span><input name="nombre" maxlength="60" required placeholder="Actas y diligencias"></label><label class="campo ancho"><span>Enlace de Drive</span><input type="url" name="url" required placeholder="https://drive.google.com/…"></label><button class="pri ancho">Añadir</button></form></div>` : ''}
-    <p class="mu">Se abren en Google Drive, con los permisos de tu cuenta.</p>`;
   },
   clasif() {
     const pestanas = `<div class="subp pts-vista">${[['mes', 'Mes'], ['anio', 'Media anual']].map(([v, n]) => `<button data-a="ptsvista" data-v="${v}" class="${vistaPts === v ? 'activo' : ''}">${n}</button>`).join('')}</div>`;
@@ -1858,6 +1849,18 @@ function plantilla(anio) {
     <h4 class="rot">MANDOS</h4>${todos.filter(x => x.a[0] !== 'A').map(tarjeta).join('')}<h4 class="rot">AGENTES</h4>${todos.filter(x => x.a[0] === 'A').map(tarjeta).join('')}`;
 }
 
+// Documentación: desplegable al final de Inicio
+function documentacion() {
+  const docs = [...(estado.docs || [])].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  const tipo = d => /reglamento|acuerdo|convenio/i.test(d.nombre) ? 0 : /manual|ayuda/i.test(d.nombre) ? 2 : 1;
+  const una = d => `<div class="r doc" data-n="${esc(llano(d.nombre))}" ${llano(d.nombre).includes(llano(filtro)) ? '' : 'hidden'}><a href="${esc(esDrive(d.url) ? d.url : '#')}" target="_blank" rel="noopener">${ico('doc')}<span class="t"><b>${esc(d.nombre)}</b><small>Abrir en Drive</small></span></a>${gestor() ? `<button data-a="quitardoc" data-id="${esc(d.id)}" aria-label="Quitar ${esc(d.nombre)}">✕</button>` : '<span class="go">›</span>'}</div>`;
+  const grupos = ['REGLAMENTOS Y ACUERDOS', 'DOCUMENTOS', 'AYUDA'].map((n, i) => { const l = docs.filter(d => tipo(d) === i); return l.length ? `<h6>${n}</h6>${l.map(una).join('')}` : ''; }).join('');
+  return `<h6>DOCUMENTACIÓN</h6><div class="box docs">${plegable('docs', 'carpeta', 'Documentación', docs.length ? `${docs.length} ${docs.length === 1 ? 'documento' : 'documentos'} en Drive` : 'Aún no hay documentos', `${docs.length ? `<input type="search" id="buscar" placeholder="Buscar documento" aria-label="Buscar documento" value="${esc(filtro)}">` : ''}
+  ${grupos || (`<div class="r"><p class="mu">${gestor() ? 'Aún no hay enlaces. Añade el primero abajo.' : 'Aún no hay documentos.'}</p></div>`)}
+  ${gestor() ? `<h6>AÑADIR ENLACE</h6><div class="pad"><form id="doc"><label class="campo ancho"><span>Nombre</span><input name="nombre" maxlength="60" required placeholder="Actas y diligencias"></label><label class="campo ancho"><span>Enlace de Drive</span><input type="url" name="url" required placeholder="https://drive.google.com/…"></label><button class="pri ancho">Añadir</button></form></div>` : ''}
+  <p class="mu">Se abren en Google Drive, con los permisos de tu cuenta.</p>`)}</div>`;
+}
+
 // ---------- Vestuario (en pruebas: solo lo ve el usuario de soporte) ----------
 const VEST_PUNTOS = 500;
 const VEST_VENTANAS = [[0, 'Enero'], [4, 'Mayo'], [9, 'Octubre']];
@@ -1898,7 +1901,7 @@ const VEST_TALLAS = {
   mano:['Mano', ['Diestro','Zurdo'], ['fpist']],
 };
 const vestGrupos = id => Object.keys(VEST_TALLAS).filter(g => VEST_TALLAS[g][2].includes(id));
-const vestMia = g => vestDatos().tallas?.[g] || '';
+const vestMia = g => vestDatos()[vestTallas()]?.[g] || '';
 const vestTalla = (id, sel = {}) => vestGrupos(id).map(g => sel[g]).filter(Boolean).join(' · ');
 const vestFalta = id => vestGrupos(id).some(g => !vest.cesta[id]?.sel[g]);
 const vestChips = (id, g, on) => `<div class="vtallas">${VEST_TALLAS[g][1].map(o => `<button data-a="vest" data-q="talla" data-v="${id}|${g}|${o}" class="${on === o ? 'on' : ''}">${o}</button>`).join('')}</div>`;
@@ -1910,6 +1913,10 @@ const VEST_EXTRA = [['chalbal', 'Chaleco antibalas con funda', '', '', 0]];
 const VEST_MOTIVOS = ['Rotura o deterioro', 'Necesidad del servicio', 'Sin puntos', 'Otro'];
 const VEST_ESTADO = { pend:'Pendiente', si:'Aprobada', no:'Denegada' };
 let vest = { cat:'Todo', cesta:{}, editar:false, cambia:'', mias:false, hoja:'pedido', sol:{ motivo:'', p:'', n:1, sel:{}, texto:'' } };
+// En pruebas: solo A-24 y J-2. Pedidos, tallas y solicitudes son de cada uno; los puntos por prenda, comunes
+const vestVe = () => yo === SOPORTE || yo === 'INSPECTOR';
+const vestTallas = () => yo === SOPORTE ? 'tallas' : 'tallas-j2';
+const VEST_PRUEBA = '<div class="vprueba"><b>EN PRUEBAS</b><span>Esta pestaña solo la ven J-2 y A-24. No es oficial: lo que se pida aquí no se tramita.</span></div>';
 const vestDatos = () => dato('vestuario') || {};
 const vestPuntos = p => vestDatos().puntos?.[p[0]] ?? p[4];
 // La ventana abierta o, si no hay ninguna, la siguiente
@@ -1917,7 +1924,7 @@ function vestVentana(d = new Date()) {
   const v = VEST_VENTANAS.find(([m]) => m >= d.getMonth());
   return v ? { anio:d.getFullYear(), mes:v[0], nombre:v[1] } : { anio:d.getFullYear() + 1, mes:0, nombre:'Enero' };
 }
-const vestPedidos = () => Object.entries(vestDatos().pedidos || {}).map(([id, p]) => ({ ...p, id })).sort((a, b) => b.t - a.t);
+const vestPedidos = () => Object.entries(vestDatos().pedidos || {}).map(([id, p]) => ({ ...p, id })).filter(p => (p.quien || SOPORTE) === miCodigo()).sort((a, b) => b.t - a.t);
 const vestTotal = lineas => lineas.reduce((n, l) => n + l.n * l.pts, 0);
 const vestCesta = () => VEST.filter(p => vest.cesta[p[0]]).map(p => ({ p:p[0], nombre:p[1], n:vest.cesta[p[0]].n, talla:vestTalla(p[0], vest.cesta[p[0]].sel), pts:vestPuntos(p) }));
 // Se puede cambiar o borrar hasta que acaba el mes de su ventana
@@ -1925,11 +1932,14 @@ const vestAbierto = p => Date.now() < new Date(p.anio, p.mes + 1, 1).getTime();
 const vestSolicitudes = () => Object.entries(vestDatos().solicitudes || {}).map(([id, s]) => ({ ...s, id })).sort((a, b) => b.t - a.t);
 const vestHojas = () => `<div class="vhojas">${[['pedido', 'Mi pedido'], ['extra', 'Extraordinarias']].map(([k, n]) => `<button data-a="vest" data-q="hoja" data-v="${k}" class="${vest.hoja === k ? 'on' : ''}">${n}</button>`).join('')}</div>`;
 function vistaSolicitudes() {
-  const s = vest.sol, grupos = s.p ? vestGrupos(s.p) : [], todas = vestSolicitudes(), pend = todas.filter(x => x.estado === 'pend');
+  const s = vest.sol, grupos = s.p ? vestGrupos(s.p) : [], todas = vestSolicitudes(), mias = todas.filter(x => x.quien === miCodigo()), pend = todas.filter(x => x.estado === 'pend'), jefe = yo === 'INSPECTOR';
   const falta = !s.motivo ? 'Elige el motivo.' : !s.p ? 'Elige la prenda.' : grupos.some(g => !s.sel[g]) ? 'Falta la talla.' : !s.texto.trim() ? 'Explica el motivo.' : '';
   const cab = x => `<div class="vlinea"><span class="vmini">${vestFoto(x.p)}</span><span class="vnom"><b>${esc(x.nombre)}</b><small>${x.n} ud.${x.talla ? ' · ' + esc(x.talla) : ''} · ${new Date(x.t).toLocaleDateString('es-ES', { day:'numeric', month:'short', year:'numeric' })}</small></span>`;
   const detalle = x => `<p class="vtexto"><b>${esc(x.motivo)}:</b> ${esc(x.texto)}</p>`;
-  return `<div class="vest">${vestHojas()}
+  return `<div class="vest">${VEST_PRUEBA}${vestHojas()}
+    ${jefe ? `<h4 class="vsec">PENDIENTES DE RESOLVER · JEFATURA</h4>${pend.map(x => `<div class="vped">${cab(x)}<em>${esc(x.quien)}</em></div>${detalle(x)}
+      <input name="vestresp" data-id="${x.id}" maxlength="150" placeholder="Respuesta (opcional)" aria-label="Respuesta">
+      <div class="vacc"><button class="vsi" data-a="vest" data-q="solsi" data-v="${x.id}">Aprobar</button><button class="vno" data-a="vest" data-q="solno" data-v="${x.id}">Denegar</button></div></div>`).join('') || '<p class="mu">Nada pendiente de resolver.</p>'}` : ''}
     <h4 class="vsec">NUEVA SOLICITUD A JEFATURA</h4><div class="vcesta">
       <small class="vrotulo">Motivo</small><div class="vtallas">${VEST_MOTIVOS.map(m => `<button data-a="vest" data-q="solmotivo" data-v="${m}" class="${s.motivo === m ? 'on' : ''}">${m}</button>`).join('')}</div>
       <small class="vrotulo">Prenda</small><select name="vestprenda" aria-label="Prenda"><option value="">Elige…</option>${[...VEST_EXTRA, ...VEST].map(p => `<option value="${p[0]}" ${s.p === p[0] ? 'selected' : ''}>${p[1]}</option>`).join('')}</select>
@@ -1939,11 +1949,8 @@ function vistaSolicitudes() {
       <p class="error" id="vestfalta">${falta}</p>
       <button class="voro" data-a="vest" data-q="solenviar">Enviar a Jefatura</button>
       <small class="vrotulo">No resta puntos.</small></div>
-    <h4 class="vsec">MIS SOLICITUDES</h4>${todas.map(x => `<div class="vped">${cab(x)}<span class="vest-${x.estado}">${VEST_ESTADO[x.estado]}</span></div>${detalle(x)}${x.resp ? `<p class="vtexto"><b>Jefatura:</b> ${esc(x.resp)}</p>` : ''}
-      ${x.estado === 'pend' ? `<div class="vacc"><button data-a="vest" data-q="solborrar" data-v="${x.id}">Retirar</button></div>` : ''}</div>`).join('') || '<p class="mu">Todavía no hay solicitudes.</p>'}
-    <h4 class="vsec">ASÍ LO VERÍA JEFATURA</h4>${pend.map(x => `<div class="vped">${cab(x)}<em>${esc(x.quien)}</em></div>${detalle(x)}
-      <input name="vestresp" data-id="${x.id}" maxlength="150" placeholder="Respuesta (opcional)" aria-label="Respuesta">
-      <div class="vacc"><button class="vsi" data-a="vest" data-q="solsi" data-v="${x.id}">Aprobar</button><button class="vno" data-a="vest" data-q="solno" data-v="${x.id}">Denegar</button></div></div>`).join('') || '<p class="mu">Nada pendiente de resolver.</p>'}</div>`;
+    <h4 class="vsec">MIS SOLICITUDES</h4>${mias.map(x => `<div class="vped">${cab(x)}<span class="vest-${x.estado}">${VEST_ESTADO[x.estado]}</span></div>${detalle(x)}${x.resp ? `<p class="vtexto"><b>Jefatura:</b> ${esc(x.resp)}</p>` : ''}
+      <div class="vacc"><button data-a="vest" data-q="solborrar" data-v="${x.id}">${x.estado === 'pend' ? 'Retirar' : 'Borrar'}</button></div></div>`).join('') || '<p class="mu">Todavía no hay solicitudes.</p>'}</div>`;
 }
 function vistaVestuario() {
   if (!$('#prendascss')) document.head.insertAdjacentHTML('beforeend', '<link id="prendascss" rel="stylesheet" href="prendas.css">');
@@ -1963,8 +1970,8 @@ function vistaVestuario() {
   const pedido = p => `<div class="vped"><div class="vcab"><b>${p.ventana} ${p.anio}</b><em>${vestTotal(p.lineas || [])} pts</em></div>
     <small>${(p.lineas || []).map(l => `${l.n} × ${esc(l.nombre)}${l.talla ? ` (${esc(l.talla)})` : ''}`).join(' · ')}</small>
     ${vestAbierto(p) ? `<div class="vacc"><button data-a="vest" data-q="cambiar" data-v="${p.id}">Modificar</button><button data-a="vest" data-q="borrar" data-v="${p.id}">Borrar</button></div>` : '<small>Ventana cerrada</small>'}</div>`;
-  return `<div class="vest">${vestHojas()}
-    <div class="vhero"><div class="vcab"><span class="vrot">VESTUARIO · ${anio}</span><small>${yo} · en pruebas</small></div>
+  return `<div class="vest">${VEST_PRUEBA}${vestHojas()}
+    <div class="vhero"><div class="vcab"><span class="vrot">VESTUARIO · ${anio}</span><small>${miCodigo()} · en pruebas</small></div>
       <div class="vgrande"><b>${libres}</b> puntos disponibles</div>
       <div class="vbarra"><i style="width:${Math.min(100, gastados / VEST_PUNTOS * 100)}%"></i></div>
       <div class="vcab"><small>Gastados <b>${gastados}</b></small><small>Asignados <b>${VEST_PUNTOS}</b></small></div></div>
@@ -1992,11 +1999,11 @@ async function tocarVestuario(q, v) {
   else if (q === 'solmenos') s.n = Math.max(1, s.n - 1);
   else if (q === 'solenviar') {
     if (!s.motivo || !s.p || !s.texto.trim() || vestGrupos(s.p).some(g => !s.sel[g])) return $('#vestfalta').scrollIntoView({ block:'center' });
-    const o = { t:Date.now(), quien:yo, motivo:s.motivo, p:s.p, nombre:[...VEST_EXTRA, ...VEST].find(x => x[0] === s.p)[1], n:s.n, talla:vestTalla(s.p, s.sel), texto:s.texto.trim(), estado:'pend' };
+    const o = { t:Date.now(), quien:miCodigo(), motivo:s.motivo, p:s.p, nombre:[...VEST_EXTRA, ...VEST].find(x => x[0] === s.p)[1], n:s.n, talla:vestTalla(s.p, s.sel), texto:s.texto.trim(), estado:'pend' };
     try { await ponerDato('vestuario/solicitudes/s' + o.t, o); vest.sol = { motivo:'', p:'', n:1, sel:{}, texto:'' }; } catch (err) { vestError(err); }
-  } else if (q === 'solborrar') return confirmar('¿Retirar la solicitud?', 'Se borra y Jefatura deja de verla.', async () => {
-    try { await ponerDato('vestuario/solicitudes/' + v, null); pintar(); } catch (err) { vestError(err); } }, 'Retirar', 'mal');
-  else if (q === 'solsi' || q === 'solno') {
+  } else if (q === 'solborrar') return confirmar('¿Borrar la solicitud?', 'Desaparece también para Jefatura.', async () => {
+    try { await ponerDato('vestuario/solicitudes/' + v, null); pintar(); } catch (err) { vestError(err); } }, 'Borrar', 'mal');
+  else if ((q === 'solsi' || q === 'solno') && yo === 'INSPECTOR') {
     const { id, ...o } = vestSolicitudes().find(x => x.id === v) || {};
     if (id) try { await ponerDato('vestuario/solicitudes/' + id, { ...o, estado:q === 'solsi' ? 'si' : 'no', resp, tr:Date.now() }); } catch (err) { vestError(err); }
   }
@@ -2010,7 +2017,7 @@ async function tocarVestuario(q, v) {
     // En la cesta cambia esa prenda; la primera elección queda además como «mi talla»
     if (id && c[id]) { c[id].sel[g] = o; VEST_TALLAS[g][2].forEach(x => { if (c[x] && !c[x].sel[g]) c[x].sel[g] = o; }); }
     const nueva = id ? o : vestMia(g) === o ? null : o;
-    if (!id || !vestMia(g)) try { await ponerDato('vestuario/tallas/' + g, nueva); } catch (err) { vestError(err); }
+    if (!id || !vestMia(g)) try { await ponerDato(`vestuario/${vestTallas()}/` + g, nueva); } catch (err) { vestError(err); }
   }
   else if (q === 'menos' && c[v] && --c[v].n < 1) delete c[v];
   else if (q === 'vaciar') { vest.cesta = {}; vest.cambia = ''; }
@@ -2022,14 +2029,14 @@ async function tocarVestuario(q, v) {
   else if (q === 'pedir') {
     const lineas = vestCesta(), w = vestVentana(), antes = vestPedidos().find(x => x.id === vest.cambia);
     if (!lineas.length || lineas.some(l => vestFalta(l.p))) return;
-    const o = { t:Date.now(), anio:antes?.anio ?? w.anio, mes:antes?.mes ?? w.mes, ventana:antes?.ventana ?? w.nombre, lineas };
+    const o = { t:Date.now(), quien:miCodigo(), anio:antes?.anio ?? w.anio, mes:antes?.mes ?? w.mes, ventana:antes?.ventana ?? w.nombre, lineas };
     try { await ponerDato('vestuario/pedidos/' + (vest.cambia || 'p' + Date.now()), o); vest.cesta = {}; vest.cambia = ''; } catch (err) { vestError(err); }
   }
   pintar();
 }
 
 // ---------- Piezas del diseño ----------
-const ICONOS = { cal:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>', chk:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>', list:'<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
+const ICONOS = { carpeta:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>', cal:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>', chk:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>', list:'<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
   user:'<circle cx="10" cy="8" r="4"/><path d="M3 21c0-4 3-6 7-6 1.5 0 3 .3 4 1M15 18l2 2 4-4"/>', star:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>', clk:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   msg:'<path d="M21 12a8.5 8.5 0 0 1-12.5 7.5L3 21l1.5-5A8.5 8.5 0 1 1 21 12z"/>', up:'<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', dl:'<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
   x:'<path d="M7 7l10 10M17 7L7 17"/>', set:'<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>', euro:'<path d="M18 6a7 7 0 1 0 0 12M4 10h9M4 14h8"/>', mas:'<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>', doc:'<path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h7"/>' };
@@ -2077,8 +2084,8 @@ function pintar() {
   pest.hidden = !conGestion; pest.style.display = conGestion ? '' : 'none';
   if (vista === 'gestion' && !conGestion) vista = 'turnos';
   const ropa = document.querySelector('nav [data-v=vestuario]');
-  if (ropa) { ropa.hidden = yo !== SOPORTE; ropa.style.display = yo === SOPORTE ? '' : 'none'; }
-  if (vista === 'vestuario' && yo !== SOPORTE) vista = 'inicio';
+  if (ropa) { ropa.hidden = !vestVe(); ropa.style.display = vestVe() ? '' : 'none'; }
+  if (vista === 'vestuario' && !vestVe()) vista = 'inicio';
   const puntos_ = document.querySelector('nav [data-v=clasif]');
   puntos_.hidden = false; puntos_.style.display = '';
   const caja = $('.tabla'), x = caja?.scrollLeft, y = caja?.scrollTop;
@@ -2638,7 +2645,7 @@ $('#vista').onclick = async e => {
   }
   if (a === 'multi') { multi = !multi; marcadas.clear(); pintar(); }
   if (a === 'cambiar' && marcadas.size) editar([...marcadas].map(k => k.split('|')));
-  if (a === 'vest' && yo === SOPORTE) return tocarVestuario(t.dataset.q, t.dataset.v);
+  if (a === 'vest' && vestVe()) return tocarVestuario(t.dataset.q, t.dataset.v);
   if (a === 'ir') { vista = t.dataset.v; multi = false; marcadas.clear(); pintar(); scrollTo(0, 0); }
   if (a === 'quitarnota') { guardarNotas(misNotas().filter(n => n.id !== id)); pintar(); }
   if (a === 'leido' && !gestor()) return marcarLeido(id);
@@ -2699,7 +2706,7 @@ $('#vista').addEventListener('input', e => { if (e.target.name === 'vesttexto') 
 $('#vista').addEventListener('change', e => { if (e.target.name === 'vesttexto' || e.target.name === 'vestprenda') {
   if (e.target.name === 'vestprenda') { vest.sol.p = e.target.value; vest.sol.sel = Object.fromEntries(vestGrupos(vest.sol.p).map(g => [g, vestMia(g)])); e.target.blur(); pintar(); }
   else if (vest.sol.texto.trim() && $('#vestfalta')?.textContent === 'Explica el motivo.') $('#vestfalta').textContent = '';
-  return; } if (e.target.name === 'vestpts' && yo === SOPORTE) { const n = Math.max(0, Math.min(2000, parseInt(e.target.value, 10) || 0)); e.target.blur(); ponerDato('vestuario/puntos/' + e.target.dataset.id, n).catch(vestError); return; } if (e.target.name === 'permanios' && gestor()) { const b = borradorPermiso(); b.r.anios = Math.max(0, Math.min(60, parseInt(e.target.value, 10) || 0)); b.sucio = true; e.target.blur(); return void setTimeout(pintar, 250); } if (e.target.name === 'mdfanio') { mdf.anio = e.target.value; mdf.mes = mesInicial(mdf.anio); mdf.fecha = ''; e.target.blur(); return pintar(); } if (e.target.name === 'permquien' || e.target.name === 'permanio') { if (e.target.name === 'permquien') permQuien = e.target.value; else permAnio = e.target.value; permBorrador = null; e.target.blur(); return pintar(); } if (e.target.name === 'vera') { verA = e.target.value; e.target.blur(); return pintar(); } if (e.target.name === 'anio') { anioSel = e.target.value; e.target.blur(); pintar(); } });
+  return; } if (e.target.name === 'vestpts' && vestVe()) { const n = Math.max(0, Math.min(2000, parseInt(e.target.value, 10) || 0)); e.target.blur(); ponerDato('vestuario/puntos/' + e.target.dataset.id, n).catch(vestError); return; } if (e.target.name === 'permanios' && gestor()) { const b = borradorPermiso(); b.r.anios = Math.max(0, Math.min(60, parseInt(e.target.value, 10) || 0)); b.sucio = true; e.target.blur(); return void setTimeout(pintar, 250); } if (e.target.name === 'mdfanio') { mdf.anio = e.target.value; mdf.mes = mesInicial(mdf.anio); mdf.fecha = ''; e.target.blur(); return pintar(); } if (e.target.name === 'permquien' || e.target.name === 'permanio') { if (e.target.name === 'permquien') permQuien = e.target.value; else permAnio = e.target.value; permBorrador = null; e.target.blur(); return pintar(); } if (e.target.name === 'vera') { verA = e.target.value; e.target.blur(); return pintar(); } if (e.target.name === 'anio') { anioSel = e.target.value; e.target.blur(); pintar(); } });
 $('#vista').addEventListener('change', e => {
   const n = e.target.name, v = e.target.value;
   if (n === 'mesrev') mesRevision = v; else if (n === 'qmes') mesQuitar = v; else if (n === 'qquien') quienQuitar = v; else return;

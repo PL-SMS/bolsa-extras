@@ -550,3 +550,5 @@ details.mdf[open]{padding-bottom:13px}
 .vtexto{margin:8px 0 0;font-size:13px;overflow-wrap:anywhere}
 .vest-pend,.vest-si,.vest-no{border-radius:20px;padding:3px 10px;font-size:11px;font-weight:800;background:#e9c46a26;color:var(--oro)}.vest-si{background:#35c48a26;color:#7be3b6}.vest-no{background:#ff6b6b26;color:#ffaaaa}
 .vacc .vsi{color:#7be3b6;border-color:#35c48a88}.vacc .vno{color:#ffaaaa;border-color:#ff6b6b88}
+.vprueba{display:flex;flex-direction:column;gap:3px;border:1px dashed var(--oro);background:#e9c46a1f;border-radius:14px;padding:10px 12px;margin-bottom:12px;font-size:13px}.vprueba b{color:var(--oro);letter-spacing:.14em;font-size:12px}
+.docs #buscar{width:100%;margin:4px 0 0}.docs .cont>.mu{margin:10px 0 0}
