@@ -36,9 +36,7 @@ td{padding:0;text-align:center}
 .c-V{background:#1f9d6b!important;color:#fff!important}
 .c-AP,.c-CP{background:#8d5bd6!important;color:#fff!important}
 .c-LD{background:#1f9d6b!important;color:#fff!important}
-.c-BJ{background:#b4533c!important;color:#fff!important}
-.c-PAT{background:#c2548f!important;color:#fff!important}
-.c-HOS,.c-ND{background:#5b6478!important;color:#fff!important}
+.c-BJ,.c-PAT,.c-HOS,.c-ND{background:#5b6478!important;color:#fff!important}
 .c-HF,.c-EX,.c-OF{background:#18879c!important;color:#fff!important}
 .celda.extra{background:#fff!important;border:2px solid var(--rojo);color:#111!important}
 .extra em{display:block;font-style:normal;color:var(--rojo);font-size:15px}
@@ -340,7 +338,7 @@ details.quien>summary::before{content:none}details.quien>summary{text-align:left
 .mc small{color:var(--mu)}
 .mc span{border-radius:9px;padding:4px 0;line-height:1.3;font-weight:700;font-size:13px;background:#0b1330;color:var(--mu)}
 .mc em{display:block;font-style:normal;font-size:10px;font-weight:600;opacity:.8}
-.mc .k-M,.mc .k-OF{background:#ffde4d;color:#1a1405}.mc .k-T{background:#ff9a3d;color:#1a1405}.mc .k-MT{background:linear-gradient(135deg,#ffde4d 50%,#ff9a3d 50%);color:#1a1405}.mc .k-N{background:#4f7cf5;color:#fff}.mc .k-V{background:#22a878;color:#fff}.mc .k-CP,.mc .k-AP{background:#9b63ea;color:#fff}.mc .k-LD{background:#22a878;color:#fff}.mc .k-HF,.mc .k-EX{background:#1d93ab;color:#fff}.mc .k-BJ{background:#b4533c;color:#fff}.mc .k-PAT{background:#c2548f;color:#fff}.mc .k-ND,.mc .k-HOS{background:#626e85;color:#fff}
+.mc .k-M,.mc .k-OF{background:#ffde4d;color:#1a1405}.mc .k-T{background:#ff9a3d;color:#1a1405}.mc .k-MT{background:linear-gradient(135deg,#ffde4d 50%,#ff9a3d 50%);color:#1a1405}.mc .k-N{background:#4f7cf5;color:#fff}.mc .k-V{background:#22a878;color:#fff}.mc .k-CP,.mc .k-AP{background:#9b63ea;color:#fff}.mc .k-LD{background:#22a878;color:#fff}.mc .k-HF,.mc .k-EX{background:#1d93ab;color:#fff}.mc .k-BJ,.mc .k-PAT,.mc .k-ND,.mc .k-HOS{background:#626e85;color:#fff}
 .mc .ex{background:#e4e4e8;color:var(--rojo);box-shadow:inset 0 0 0 2px var(--rojo)}
 .dos,.tres_{display:grid;gap:8px;margin-top:8px;text-align:center}
 .dos{grid-template-columns:repeat(2,minmax(0,1fr))}.tres_{grid-template-columns:repeat(3,minmax(0,1fr))}
