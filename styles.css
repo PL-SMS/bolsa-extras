@@ -488,3 +488,23 @@ details.mdf[open]{padding-bottom:13px}
 .pts-vista{margin-bottom:10px}
 .cl .r .cj u.pr{display:block;margin:2px auto 0;width:max-content;min-width:24px;padding:1px 6px;border-radius:99px;background:#f3cf6326;color:#f3cf63;font-size:10px;font-weight:800;text-decoration:none}
 .podio small.pr{display:block;font-size:10px;font-weight:800;margin-top:4px;opacity:.85}.cl .podio:has(.pr) .p1{min-height:186px}.cl .podio:has(.pr) .p2{min-height:170px}.cl .podio:has(.pr) .p3{min-height:158px}
+
+/* Días por antigüedad: V.ANT y AP.ANT */
+.c-VANT{background:#1f9d6b!important;color:#fff!important}
+.c-APANT{background:#8d5bd6!important;color:#fff!important}
+.mc .k-VANT{background:#22a878;color:#fff}.mc .k-APANT{background:#9b63ea;color:#fff}
+.celda.c-VANT,.celda.c-APANT{font-size:9px;letter-spacing:-.3px}
+.mc .k-VANT,.mc .k-APANT{font-size:10px;letter-spacing:-.3px}
+.sem .d.c-VANT i,.sem .d.c-APANT i{font-size:11px;letter-spacing:-.3px}
+.sem .d.c-VANT em,.sem .d.c-APANT em{text-shadow:-1px -1px 0 #fff,1px -1px 0 #fff,-1px 1px 0 #fff,1px 1px 0 #fff}
+.saldo s.c-VANT,.saldo s.c-APANT,.pdia s.c-VANT,.pdia s.c-APANT,.fechas s.c-VANT,.fechas s.c-APANT{width:42px;margin-right:6px;font-size:9.5px}
+.pm-tipo s.c-VANT,.pm-tipo s.c-APANT{font-size:10.5px}
+.mdf-tipos s{width:auto;min-width:26px;padding-left:1px;padding-right:1px}.mdf-tipos s.c-VANT,.mdf-tipos s.c-APANT{font-size:8.5px}
+.mdf-dias .c-VANT,.mdf-dias .c-APANT{font-size:8.5px;letter-spacing:-.3px}
+.pant{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.pant .pdos{justify-content:center;gap:3px;padding:6px 2px;min-width:0}
+.pant s{text-decoration:none;border-radius:6px;padding:3px 5px;font-size:10px;font-weight:800}
+.pant b{font-size:19px;color:var(--oro);line-height:1}.pant small{font-size:10px;color:var(--mu)}
+.paso input{width:44px;height:32px;margin:0;padding:0;text-align:center;font-size:18px;font-weight:800;color:var(--oro);background:transparent;border:1px solid #ffffff2a;border-radius:8px}
+.pant .pdos s{width:auto;white-space:nowrap}
+.mdf-tipos small{font-size:8.5px;letter-spacing:-.2px}

@@ -58,6 +58,8 @@ function codigoDe(otro) {
   const t = otro.replace(/\s/g, '');
   if (['BJ', 'BAJA', 'BAJALABORAL'].includes(t)) return 'BJ';
   if (['PAT', 'PATERNIDAD'].includes(t)) return 'PAT';
+  const ant = t.replace(/[.\-]/g, ''); // días por antigüedad: V.ANT y AP.ANT
+  if (ant === 'VANT' || ant === 'APANT') return ant;
   return ['V','AP','LD','CP','HF','EX'].includes(t) ? t : 'ND';
 }
 
