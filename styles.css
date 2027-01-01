@@ -561,3 +561,7 @@ details.vped>summary{list-style:none;cursor:pointer}details.vped>summary::-webki
 .vtabla{width:100%;border-collapse:collapse;font-size:12.5px}.vtabla th,.vtabla td{padding:7px 2px;text-align:center;border:0;border-bottom:1px solid #ffffff14;background:none;position:static}.vtabla th{color:var(--mu);font-weight:600}.vtabla td:last-child{color:var(--oro);font-weight:800}.vtabla button{margin:0;padding:4px 9px;font-size:12.5px;min-height:0}
 .vit .vx{flex:none;width:30px;height:30px;min-height:0;margin:0;padding:0;font-size:13px;border-radius:9px;background:none;border:1px solid #ff6b6b88;color:#ffaaaa}
 .vq{color:#ffaaaa;margin-top:6px;font-size:12.5px}#hoja textarea[name=motivo]{width:100%;margin:5px 0 0}
+/* El iPhone agranda solo los párrafos anchos: en la hoja todo va a su tamaño */
+#previa,#previa .pagina{-webkit-text-size-adjust:none;text-size-adjust:none}
+#previa .sub{font-size:12px}
+#previa .franja_{display:grid;grid-template-columns:1fr 1fr;background:#17213d;color:#fff;border-radius:3px;padding:9px 10px;margin:8px 0 12px;font-size:12px;font-weight:700}#previa .franja_ b{color:#c9a44c}

@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.63';
+const VERSION = '6.64';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','VANT','APANT','LD','CP','EX','PAT']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -1429,7 +1429,9 @@ function hojasHTML(partes, pie, area) {
   partes.forEach((p, i) => {
     if (p.h1) {
       if (i && p.salto) hojas.push('');
-      mete(`<h3>${esc(p.h1)}</h3><p class="sub">${esc(p.sub)}</p>`);
+      mete(`<h3>${esc(p.h1)}</h3>${p.sub ? `<p class="sub">${esc(p.sub)}</p>` : ''}`);
+    } else if (p.franja) {
+      mete(`<div class="franja_">${p.franja.map(([et, v]) => `<span><b>${esc(et)}:</b> ${esc(v)}</span>`).join('')}</div>`);
     } else if (p.h2) mete(`<h4>${esc(p.h2)}</h4>`);
     else if (p.cols) mete(`<table><colgroup>${p.cols.map(c => `<col style="width:${c.u / 16 * 100}%">`).join('')}</colgroup><tr>${p.cols.map(c => `<th>${esc(c.t)}</th>`).join('')}</tr>`
       + p.filas.map(f => f.nota ? `<tr><td class="nota" colspan="${p.cols.length}">${esc(f.nota)}</td></tr>`
@@ -2033,8 +2035,9 @@ function vestInforme([tipo, x, y], quienFirma = 'El Inspector Jefe') {
   const anual = tipo === 'anio', anio = x, mes = anual ? undefined : +y, rot = anual ? `Año ${anio}` : `${VEST_MES[mes]} ${anio}`;
   const gente = TODOS().filter(a => pedidos(a, anio, mes).length || extras(a, anio, mes).length);
   const todos = gente.flatMap(a => pedidos(a, anio, mes)), cierre = anual ? fin(+anio, 9) : fin(+anio, mes), provisional = Date.now() < cierre.getTime();
-  const aviso = provisional ? `Provisional hasta el cierre del ${cierre.toLocaleDateString('es-ES', { day:'numeric', month:'long', year:'numeric' })}` : todos.some(p => vestEstado(p) === 'pend') ? 'Cerrado, con pedidos pendientes de autorizar' : 'Cerrado y autorizado';
-  const partes = [{ h1:anual ? 'VESTUARIO DEL AÑO' : 'PEDIDO DE VESTUARIO', sub:`${rot} · ${aviso}`, hoja:'Detalle' }];
+  const fecha_ = cierre.toLocaleDateString('es-ES', { day:'2-digit', month:'2-digit', year:'numeric' });
+  const franja = { franja:[['Periodo', rot], provisional ? ['Cierre (provisional)', fecha_] : ['Cierre', fecha_ + (todos.some(p => vestEstado(p) === 'pend') ? ' · hay pendientes' : '')]] };
+  const partes = [{ h1:anual ? 'VESTUARIO DEL AÑO' : 'PEDIDO DE VESTUARIO', hoja:'Detalle' }, franja];
   if (!gente.length) partes.push({ cols:[col('Pedidos', 16)], filas:[{ nota:'No hay pedidos.' }] });
   gente.forEach((a, n) => {
     const l = pedidos(a, anio, mes), est = l.length ? (l.every(p => vestEstado(p) === 'si') ? 'Autorizado' : 'Pendiente de autorizar') : 'Solo solicitudes extraordinarias';
@@ -2045,7 +2048,7 @@ function vestInforme([tipo, x, y], quienFirma = 'El Inspector Jefe') {
   todos.forEach(p => p.lineas.forEach(l => apunta(l.nombre, l.talla, l.n)));
   gente.forEach(a => extras(a, anio, mes).forEach(s => apunta(s.nombre, s.talla, s.n)));
   const claves = Object.keys(r).sort((a, b) => a.localeCompare(b, 'es', { numeric:true })), uds = claves.reduce((n, k) => n + r[k], 0);
-  partes.push({ h1:'RESUMEN Y TOTALES', sub:`${rot} · ${aviso}`, salto:true, hoja:'Resumen' }, { h2:'RESUMEN POR FUNCIONARIO' },
+  partes.push({ h1:'RESUMEN Y TOTALES', salto:true, hoja:'Resumen' }, franja, { h2:'RESUMEN POR FUNCIONARIO' },
     { cols:[col('Funcionario', 3), col('Estado', 4), col('Prendas', 3), col('Puntos', 3), col('Le quedan', 3)], filas:[...filas, { c:['TOTAL', '', todos.reduce((n, p) => n + vestUds(p.lineas), 0), suma_(todos), ''], suma:true }] },
     { h2:'PRENDAS PARA EL PROVEEDOR (CON LAS EXTRAORDINARIAS)' }, { cols:[col('Prenda', 8), col('Talla', 4), col('Unidades', 4)], filas:[...claves.map(k => ({ c:[...k.split('|'), r[k]] })), { c:['Total', '', uds], suma:true }] },
     { total:['TOTAL PUNTOS', suma_(todos), 'puntos'] }, { firmas:[quienFirma, 'Conforme'] });

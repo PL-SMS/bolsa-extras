@@ -1,6 +1,7 @@
 // Informes en PDF, Word y Excel, sin librerías (funcionan sin conexión).
 // Reciben una lista de elementos:
 //   { h1, sub, hoja, salto }            título (hoja = pestaña del Excel; salto = página nueva)
+//   { franja:[[etiqueta, valor], …] }   banda azul bajo el título, con dos columnas
 //   { h2 }                              rótulo de apartado
 //   { cols:[{ t, u, eur }], filas:[{ c:[…], suma, nota }] }   tabla sobre una rejilla de 16 columnas
 //   { total:[rótulo, importe, unidad] }  franja con el total (en euros si no se dice otra unidad)
@@ -23,7 +24,7 @@ const CUERPO = ['POLICÍA LOCAL DE SAN MIGUEL DE SALINAS', 'Ayuntamiento de San 
 export function area(t) { CUERPO[2] = t || 'Bolsa de servicios extraordinarios'; [LADO[0], LADO[1]] = t ? [t, ''] : ['Bolsa de servicios', 'extraordinarios']; }
 
 // ---------- PDF (A4, 595 x 842; las «y» se miden desde arriba) ----------
-const AZUL = '.08 .13 .24', CREMA = '.94 .89 .74', GRIS = '.35 .35 .35', CLARO = '.956 .965 .98', RAYA = '.87 .89 .93', BLANCO = '1 1 1';
+const AZUL = '.08 .13 .24', CREMA = '.94 .89 .74', GRIS = '.35 .35 .35', CLARO = '.956 .965 .98', RAYA = '.87 .89 .93', BLANCO = '1 1 1', MARINO = '.09 .129 .239', DORADO = '.788 .643 .298';
 export function pdf(partes, pie) {
   const hojas = [], img = escudoJPG();
   const limpio = t => [...String(t)].map(c => c === '€' ? '\x80' : c === '★' ? '*' : c.charCodeAt(0) < 256 ? c : '-').join('').replace(/[\\()]/g, '\\$&');
@@ -44,13 +45,17 @@ export function pdf(partes, pie) {
     caja(42, 96, 511, 2.2, AZUL);
     y = 114;
   };
-  const sitio = alto => { if (y + alto <= 782) return false; pagina(); texto(`${titulo} · ${sub}`, 42, y + 4, 9, { color:GRIS }); y += 16; return true; };
+  const sitio = alto => { if (y + alto <= 782) return false; pagina(); texto([titulo, sub].filter(Boolean).join(' · '), 42, y + 4, 9, { color:GRIS }); y += 16; return true; };
   partes.forEach((p, i) => {
     if (p.h1) {
       if (!i || p.salto) pagina(); else if (y + 110 > 782) pagina();
       titulo = p.h1; sub = p.sub;
       texto(p.h1, 42, y + 10, 14, { negrita:true, max:511 });
-      texto(p.sub, 42, y + 26, 10, { color:GRIS });
+      if (p.sub) texto(p.sub, 42, y + 26, 10, { color:GRIS });
+      y += p.sub ? 36 : 20;
+    } else if (p.franja) {
+      caja(42, y, 511, 24, MARINO);
+      p.franja.forEach(([et, v], k) => { const x = 52 + k * 511 / p.franja.length; texto(et + ':', x, y + 15.5, 9.5, { negrita:true, color:DORADO }); texto(v, x + ancho(et + ':', 9.5, true) + 5, y + 15.5, 9.5, { negrita:true, color:BLANCO }); });
       y += 36;
     } else if (p.h2) {
       sitio(62); texto(p.h2, 42, y + 16, 10, { negrita:true }); y += 22;
@@ -138,7 +143,8 @@ export function docx(partes, pie) {
   const tabla = (anchos, filas) => `<w:tbl><w:tblPr><w:tblW w:w="${anchos.reduce((x, y) => x + y)}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="30" w:type="dxa"/><w:left w:w="60" w:type="dxa"/><w:bottom w:w="30" w:type="dxa"/><w:right w:w="60" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${anchos.map(a => `<w:gridCol w:w="${a}"/>`).join('')}</w:tblGrid>${filas}</w:tbl>`;
   let cuerpo = '';
   partes.forEach((p, i) => {
-    if (p.h1) cuerpo += parr(texto(p.h1, { s:14, b:true }), { antes:i && !p.salto ? 240 : 0, extra:'<w:keepNext/>' + (p.salto ? '<w:pageBreakBefore/>' : '') }) + parr(texto(p.sub, { s:10, color:'595959' }), { despues:80, extra:'<w:keepNext/>' });
+    if (p.h1) cuerpo += parr(texto(p.h1, { s:14, b:true }), { antes:i && !p.salto ? 240 : 0, extra:'<w:keepNext/>' + (p.salto ? '<w:pageBreakBefore/>' : '') }) + (p.sub ? parr(texto(p.sub, { s:10, color:'595959' }), { despues:80, extra:'<w:keepNext/>' }) : parr(texto('', { s:3 }), { extra:'<w:keepNext/>' }));
+    else if (p.franja) { const w = Math.floor(10192 / p.franja.length); cuerpo += tabla(p.franja.map(() => w), fila(p.franja.map(([et, v]) => celda(w, parr(texto(et + ': ', { s:9.5, b:true, color:'C9A44C' }) + texto(v, { s:9.5, b:true, color:'FFFFFF' }), { antes:60, despues:60 }), { fondo:'17213D', bordes:'' })).join(''))) + parr(''); }
     else if (p.h2) cuerpo += parr(texto(p.h2, { s:10, b:true }), { antes:200, despues:80, extra:'<w:keepNext/>' });
     else if (p.cols) {
       const a = p.cols.map(c => c.u * 637);
@@ -178,13 +184,13 @@ export function docx(partes, pie) {
 // Estilos de celda: [letra, relleno, borde, alineación, formato]
 const ESTILOS = { normal:[0,0,0,''], membrete:[2,0,0,''], gris:[3,0,0,''], raya:[0,0,2,''], titulo:[2,0,0,''], seccion:[1,0,0,''], th:[4,2,0,'center'],
   td:[0,0,1,'center'], tdc:[0,4,1,'center'], suma:[1,3,1,'center'], eur:[0,0,1,'right',4], eurc:[0,4,1,'right',4], eursuma:[1,3,1,'right',4],
-  nota:[3,0,1,'left'], total:[4,2,0,'left'], totaleur:[4,2,0,'right',4], firma:[0,0,3,'center'] };
+  nota:[3,0,1,'left'], total:[4,2,0,'left'], totaleur:[4,2,0,'right',4], firma:[0,0,3,'center'], etiqueta:[5,5,0,'left'], valor:[4,5,0,'left'] };
 function estilos() {
   const letra = (s, color, b) => `<font>${b ? '<b/>' : ''}<sz val="${s}"/><color rgb="FF${color}"/><name val="Arial"/><family val="2"/></font>`;
   const fondo = c => `<fill><patternFill patternType="solid"><fgColor rgb="FF${c}"/><bgColor indexed="64"/></patternFill></fill>`;
   const lado = (l, est, c) => `<${l} style="${est}"><color rgb="FF${c}"/></${l}>`;
-  return `${CAB}<styleSheet xmlns="${NS}spreadsheetml/2006/main"><fonts count="5">${letra(9, '14213D')}${letra(9, '14213D', true)}${letra(13, '14213D', true)}${letra(8, '595959')}${letra(9, 'FFFFFF', true)}</fonts>`
-    + `<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fondo('14213D')}${fondo('F0E3BD')}${fondo('F4F6FA')}</fills>`
+  return `${CAB}<styleSheet xmlns="${NS}spreadsheetml/2006/main"><fonts count="6">${letra(9, '14213D')}${letra(9, '14213D', true)}${letra(13, '14213D', true)}${letra(8, '595959')}${letra(9, 'FFFFFF', true)}${letra(9, 'C9A44C', true)}</fonts>`
+    + `<fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fondo('14213D')}${fondo('F0E3BD')}${fondo('F4F6FA')}${fondo('17213D')}</fills>`
     + `<borders count="4"><border/><border>${lado('bottom', 'thin', 'DDE2EC')}</border><border>${lado('bottom', 'medium', '14213D')}</border><border>${lado('top', 'thin', '14213D')}</border></borders>`
     + `<cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="${Object.keys(ESTILOS).length}">${Object.values(ESTILOS).map(([f, r, b, a, n = 0]) => `<xf numFmtId="${n}" fontId="${f}" fillId="${r}" borderId="${b}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"${a ? ` horizontal="${a}"` : ''} shrinkToFit="1"/></xf>`).join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 }
@@ -224,7 +230,8 @@ export function xlsx(partes, pie) {
   partes.forEach(p => {
     if (p.h1) {
       if (p.hoja && !hojas.some(([n]) => n === p.hoja)) hojas.push([p.hoja, h = hojaXL()]); else { if (p.salto) h.corte(); h.fila(); }
-      h.fila(); h.pon(0, 16, p.h1, 'titulo'); h.fila(); h.pon(0, 16, p.sub, 'gris');
+      h.fila(); h.pon(0, 16, p.h1, 'titulo'); if (p.sub) { h.fila(); h.pon(0, 16, p.sub, 'gris'); }
+    } else if (p.franja) { const [a, b] = p.franja; h.fila(); h.pon(0, 2, a[0] + ':', 'etiqueta'); h.pon(2, 5, a[1], 'valor'); h.pon(7, 4, b[0] + ':', 'etiqueta'); h.pon(11, 5, b[1], 'valor');
     } else if (p.h2) { h.fila(); h.fila(); h.pon(0, 16, p.h2, 'seccion'); }
     else if (p.cols) {
       const inicio = p.cols.reduce((a, c) => [...a, a.at(-1) + c.u], [0]);
