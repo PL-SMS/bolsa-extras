@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.59';
+const VERSION = '6.60';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','VANT','APANT','LD','CP','EX','PAT']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -1902,7 +1902,7 @@ const vestMia = g => vestDatos().tallas?.[g] || '';
 const vestTalla = (id, sel = {}) => vestGrupos(id).map(g => sel[g]).filter(Boolean).join(' · ');
 const vestFalta = id => vestGrupos(id).some(g => !vest.cesta[id]?.sel[g]);
 const vestChips = (id, g, on) => `<div class="vtallas">${VEST_TALLAS[g][1].map(o => `<button data-a="vest" data-q="talla" data-v="${id}|${g}|${o}" class="${on === o ? 'on' : ''}">${o}</button>`).join('')}</div>`;
-// Cada prenda es un recuadro de prendas.png (6 × 6)
+// Cada prenda es un recuadro de la imagen de prendas.css (6 × 6), que solo se carga al abrir Vestuario
 const VEST_FOTO = { polomc:0,poloml:1,pantv:2,panti:2,camisa:3,inter:4,gorra:5,boina:6,soft:7,polar:8,anorak:9,jersey:10,agua:11,braga:12,botas:13,zapatos:14,botasagua:15,calcet:16,cint:17,chaleco:18,guantes:19,funda:20,silbato:21,fpist:22,fcarg:23,grill:24,fwalk:25,flint:26,fspray:27,fdef:28,fguan:29,plato:30,corbata:31,pasa:32,chalbal:33 };
 const vestFoto = id => `<i class="vimg" role="img" style="background-position:${VEST_FOTO[id] % 6 * 20}% ${Math.floor(VEST_FOTO[id] / 6) * 20}%"></i>`;
 // Solo se pide por solicitud extraordinaria, sin puntos
@@ -1946,6 +1946,7 @@ function vistaSolicitudes() {
       <div class="vacc"><button class="vsi" data-a="vest" data-q="solsi" data-v="${x.id}">Aprobar</button><button class="vno" data-a="vest" data-q="solno" data-v="${x.id}">Denegar</button></div></div>`).join('') || '<p class="mu">Nada pendiente de resolver.</p>'}</div>`;
 }
 function vistaVestuario() {
+  if (!$('#prendascss')) document.head.insertAdjacentHTML('beforeend', '<link id="prendascss" rel="stylesheet" href="prendas.css">');
   if (vest.hoja === 'extra') return vistaSolicitudes();
   const w = vestVentana(), anio = String(w.anio), pedidos = vestPedidos(), hoy = new Date();
   const gastados = pedidos.filter(p => String(p.anio) === anio && p.id !== vest.cambia).reduce((n, p) => n + vestTotal(p.lineas || []), 0);

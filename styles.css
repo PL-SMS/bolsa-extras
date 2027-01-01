@@ -542,7 +542,7 @@ details.mdf[open]{padding-bottom:13px}
 .vtallas{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}.vtallas button{min-width:38px;min-height:32px;width:auto;margin:0;padding:4px 8px;font-size:12px;border-radius:9px;background:none;border:1px solid #ffffff33;color:var(--mu)}
 .vtallas button.on{background:#f6dc94;border-color:#f6dc94;color:#1d1503;font-weight:800}
 .vmias{margin:12px 0}.vmias .vcab button{width:auto;margin:0;min-height:0;padding:4px 10px;font-size:12px;border-radius:20px;background:none;color:var(--mu)}
-.vimg{display:block;width:124px;height:124px;background:url(prendas.png) 0 0/600% 600% no-repeat}
+.vimg{display:block;width:124px;height:124px;background-size:600% 600%;background-repeat:no-repeat}
 .vmini{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:10px;background:radial-gradient(circle at 50% 40%,#fff,#d3d9e5)}.vmini .vimg{width:42px;height:42px}
 .vgran{width:84px;height:84px}.vgran .vimg{width:80px;height:80px}.vsolp{margin-top:9px}
 .vhojas{display:grid;grid-template-columns:1fr 1fr;gap:5px;background:#0b1330;border:1px solid var(--linea);border-radius:14px;padding:4px;margin-bottom:12px}.vhojas button{margin:0;border:0;background:none;color:var(--mu);font-size:13px;padding:9px 4px;border-radius:10px}.vhojas .on{background:linear-gradient(180deg,#f6dc94,var(--oro2));color:#1d1503;font-weight:800}
