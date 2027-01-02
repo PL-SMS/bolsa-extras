@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.83';
+const VERSION = '6.85';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','VANT','APANT','LD','CP','EX','PAT']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -537,7 +537,15 @@ const elegirTurno = id => guardar(e => {
   o.agente = yo; o.cuando = Date.now(); e.pasadas = 0; avanzar(e);
   anota(e, `${yo} coge ${TURNOS[o.turno].toLowerCase()} del ${dia(o.fecha)}`);
 });
-const elegir = async id => { const r = await elegirTurno(id); if (r?.committed) avisar?.('inspector'); };
+const elegir = async id => {
+  const r = await elegirTurno(id);
+  if (r?.committed) avisar?.('inspector');
+  const o = estado.ofertas?.[id];
+  if (r?.committed !== false && o?.agente === yo) turnoCogido(o);
+};
+// Mientras convivan la app y el grupo: recuerda mandar al grupo cómo quedan los turnos
+const turnoCogido = o => ventana(`<div class="envio"><i>✓</i><h2>Turno cogido</h2><b>${esc(mayus(dia(o.fecha)))} · ${TURNOS[o.turno]} · ${HORAS[o.turno]}</b><p>Avisa al grupo para que vean cómo quedan los turnos.</p>
+  <a class="boton pri" target="_blank" rel="noopener" data-h="cerrar" href="https://wa.me/?text=${encodeURIComponent(mensajeElegido())}">${ICONO_WA}Enviar al grupo</a><button type="button" data-h="cerrar">Ahora no</button></div>`);
 
 const pasar = (quien, saltado) => guardar(e => {
   if (e.parada && !saltado) return false;
@@ -833,7 +841,7 @@ const vistas = {
     const jefe = gestor(), ver = html => jefe ? html : soloVer(html);
     const cartel = jefe ? '' : `<div class="card"><b class="oro">★ Jefe accidental</b><div class="mu">Hasta el ${esc(finDe(tramosDe(yo)[0]))}. Los importes, solo para consultar.</div></div>`;
     const texto = toca ? `Bolsa de extras: ${toca}, te toca elegir. Quedan ${libres().length} turnos libres.` : 'Bolsa de extras: reparto cerrado.';
-    const resumen = mensajeLibres();
+    const resumen = mensajeElegido();
     const control = `<div class="box"><div class="r"><div class="t grande_"><b><span class="luz ${parada ? 'rojo' : 'ok'}"></span>Elección ${parada ? 'parada' : 'en marcha'}</b><small>${parada ? 'Nadie puede elegir' : toca ? `Le toca a <em>${toca}</em>${plazo() ? ` · plazo ${plazo()}` : ''}` : 'Reparto cerrado'}</small></div>
       ${parada ? '<button class="btn2 verde" data-a="reanudar">▶ Inicio</button>' : '<button class="btn2 rojo" data-a="parar">■ Stop</button>'}</div>
       ${fila('chk', 'Comprobar cuadrante', 'Drive y app', `<div class="dos_"><button class="btn2 pri" data-a="comprobar" data-p="mes">Mensual</button><button class="btn2" data-a="comprobar" data-p="anio">Anual ${hoy.slice(0, 4)}</button></div>`)}</div>`;
@@ -995,7 +1003,7 @@ const distintivo = `<svg class="jefatura" viewBox="0 -2 90 40" role="img" aria-l
 // Saludo de Inicio: la divisa de cada uno (el inspector jefe, además, su distintivo)
 const divisaDe = u => `<div class="galon">${divisa(u === 'INSPECTOR' || u === 'J1', OFICIALES.includes(u))}${u === 'J1' ? distintivo : ''}</div>`;
 
-// Mensaje del icono de WhatsApp: todos los turnos libres y todos los cogidos, con quién
+// Mensaje de WhatsApp (el icono de cada turno y «Enviar turnos libres» de Gestión): todos los turnos libres y todos los cogidos, con quién
 function mensajeElegido() {
   const orden = Object.keys(TURNOS);
   const todos = enTurnos().map(([, o]) => o).sort((p, q) => p.fecha.localeCompare(q.fecha) || orden.indexOf(p.turno) - orden.indexOf(q.turno));
@@ -1003,19 +1011,10 @@ function mensajeElegido() {
   const arriba = sinCoger.length ? `🚔 *SERVICIOS EXTRAORDINARIOS LIBRES*\n\n${sinCoger.map(lineaWa).join('\n')}` : '🚔 *SERVICIOS EXTRAORDINARIOS*\n\nNo quedan turnos libres.';
   // Solo si quedan turnos y la ronda sigue abierta (leToca devuelve vacío en otro caso)
   const toca = estado.parada ? '' : leToca();
-  return `${arriba}\n\n✅ *TURNOS ELEGIDOS*\n\n${cogidos.map(o => `${lineaWa(o)}: *${o.agente}*`).join('\n')}${toca ? `\n\n👉 *LE TOCA ELEGIR:* ${toca}` : ''}`;
+  return `${arriba}${cogidos.length ? `\n\n✅ *TURNOS ELEGIDOS*\n\n${cogidos.map(o => `${lineaWa(o)}: *${o.agente}*`).join('\n')}` : ''}${toca ? `\n\n👉 *LE TOCA ELEGIR:* ${toca}` : ''}`;
 }
 // El icono sale en mi turno hasta que otro elige después de mí
 const conIcono = o => o.agente === yo && o.cuando > 0 && !lista().some(([, x]) => x.agente && x.agente !== yo && x.cuando > o.cuando);
-
-// Mensaje de WhatsApp: cada uno coge el turno en la app y después se apunta en el grupo
-function mensajeLibres() {
-  const orden = Object.keys(TURNOS), corta = { TM:'06-14', TT:'14-22', TN:'22-06' };
-  const lista = libres().map(([, o]) => o).sort((p, q) => p.fecha.localeCompare(q.fecha) || orden.indexOf(p.turno) - orden.indexOf(q.turno));
-  if (!lista.length) return '🚔 *SERVICIOS EXTRAORDINARIOS*\n\nNo quedan turnos libres.';
-  const fecha = f => `${['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'][new Date(f + 'T12:00').getDay()]} ${f.slice(8)}/${f.slice(5, 7)}`;
-  return `🚔 *SERVICIOS EXTRAORDINARIOS LIBRES*\n\n${lista.map(o => `▫️ ${fecha(o.fecha)} · *${o.turno}* (${corta[o.turno]} h):`).join('\n')}\n\n1️⃣ Primero cógelo en la app\n2️⃣ Después copia este mensaje y pon tu número al lado`;
-}
 
 // Adjudicar: lo elegido se guarda aquí para que no se pierda al repintar la pantalla
 const adj = { quien:'', modo:'publicado', id:'', fecha:'', turno:'TM' };

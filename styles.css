@@ -833,3 +833,14 @@ body:not(.sin-sesion) header .marca img{width:52px;height:50px}
 body:not(.sin-sesion) nav{top:190px;bottom:120px;gap:2px}
 body:not(.sin-sesion) nav button{padding:9px 16px}
 }
+
+/* Ventana al coger un turno: enviar al grupo (6.85) */
+#hoja:has(.envio){width:min(380px,calc(100% - 32px));max-width:none;margin:auto;box-sizing:border-box;border:1px solid #e9c46a;border-radius:24px;padding:26px 20px 18px;background:linear-gradient(160deg,#1d3066,#0d1734);box-shadow:0 24px 60px #000c}
+#hoja:has(.envio)::backdrop{background:#03060fcc}
+.envio{text-align:center}
+.envio i{display:flex;width:58px;height:58px;margin:0 auto 12px;align-items:center;justify-content:center;border-radius:50%;border:2px solid #3ddc84;color:#3ddc84;font-size:28px;font-weight:800;font-style:normal}
+.envio h2{margin:0 0 6px;font-size:22px}.envio>b{color:#e9c46a}
+.envio p{color:var(--mu);font-size:14px}
+.envio a.boton{display:flex;gap:10px;align-items:center;justify-content:center;width:100%;box-sizing:border-box;padding:16px;font-size:17px;font-weight:800;text-decoration:none}
+.envio a.boton svg{width:24px;height:24px}
+.envio button{width:100%;margin-top:10px;color:var(--mu)}
