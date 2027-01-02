@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.80';
+const VERSION = '6.81';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','VANT','APANT','LD','CP','EX','PAT']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -1665,7 +1665,7 @@ const NOTA_HF = '<p class="mu nota-hf">* HF: solo cuentan los cursos justificado
 function saldoPermisos(dias, r, a) {
   const n = c => dias.filter(d => d.c === c).length, bv = +r.v || 0, ba = +r.ap || 0, [av, aa] = diasAntiguedad(r);
   const comp = Object.keys(r.comp || {}).length;
-  const otros = [['HF', 'Horas de Formación *', hfDias(r), n('HF')], ['CP', 'Compensados', comp, n('CP')], ['EX', 'Exámenes', null, n('EX')]];
+  const otros = [['HF', 'Horas de Formación *', hfDias(r), n('HF')], ['CP', 'Compensación', comp, n('CP')], ['EX', 'Exámenes', null, n('EX')]];
   const nv = n('VANT'), na = n('APANT');
   const antiguedad = sobra => {
     const pv = Math.min(sobra, Math.max(0, av - nv)), pa = Math.min(sobra - pv, Math.max(0, aa - na));
@@ -1683,7 +1683,7 @@ function saldoPermisos(dias, r, a) {
     otros,
     quedan:bv + ba + av + aa - n('V') - n('AP') - nv - na };
 }
-// Lo que queda en total (libres, Horas de Formación y Compensados) y, si hay algo aparte, dónde está
+// Lo que queda en total (libres, Horas de Formación y Compensación) y, si hay algo aparte, dónde está
 function restoPermisos(s, a) {
   const partes = [[esInspector(a) ? 'V/AP' : 'LD', s.quedan], ...s.otros.filter(o => o[2] !== null).map(([c, , t, g]) => [c, t - g])];
   const total = partes.reduce((n, [, q]) => n + q, 0), hay = partes.filter(([, q]) => q);
@@ -1693,8 +1693,8 @@ const sigla = c => `<s class="c-${c === '+A' ? 'ant' : c}">${etq(c)}</s>`;
 function tablaSaldo(filas, mio, total) {
   const resta = (t, g) => t === null ? '–' : t - g;
   return `<table class="saldo"><tr><th></th><th>${mio ? 'Tienes' : 'Tiene'}</th><th>Cogidos</th><th>${mio ? 'Te quedan' : 'Le quedan'}</th></tr>${
-    filas.map(([c, nombre, t, g]) => `<tr><td>${sigla(c)}${nombre}</td><td>${t ?? '–'}</td><td>${g}</td><td class="q ${t !== null && t < g ? 'menos' : ''}">${resta(t, g)}</td></tr>`).join('')}${
-    total ? (t => `<tr class="tot"><td>TOTAL</td><td>${t[0]}</td><td>${t[1]}</td><td class="q ${t[0] < t[1] ? 'menos' : ''}">${t[0] - t[1]}</td></tr>`)([filas.reduce((n, f) => n + f[2], 0), filas.reduce((n, f) => n + f[3], 0)]) : ''}</table>`;
+    filas.map(([c, nombre, t, g]) => `<tr><td>${sigla(c)}${nombre}</td><td>${t ?? '–'}</td><td>${g}</td><td class="q ${t !== null && t < g ? 'menos' : t === null || t === g ? 'cero' : ''}">${resta(t, g)}</td></tr>`).join('')}${
+    total ? (t => `<tr class="tot"><td>TOTAL</td><td>${t[0]}</td><td>${t[1]}</td><td class="q ${t[0] < t[1] ? 'menos' : t[0] === t[1] ? 'cero' : ''}">${t[0] - t[1]}</td></tr>`)([filas.reduce((n, f) => n + f[2], 0), filas.reduce((n, f) => n + f[3], 0)]) : ''}</table>`;
 }
 const listaDias = (id, dias) => desplegable(id, 'cogidos', `<b>Ver los días cogidos (${dias.length})</b>`, dias.map(d => {
   const x = new Date(d.f + 'T12:00');
@@ -1857,12 +1857,15 @@ function panelPermisos() {
   const porAnios = `<div class="pant">${celda_ant('VANT', diasAntiguedad(r)[0], 'Vacaciones')}${celda_ant('APANT', diasAntiguedad(r)[1], 'Asuntos p.')}</div>`;
   const anios = [...new Set(['2026', '2027', anioDePermiso(new Date())])].sort();
   const comp = Object.entries(r.comp);
+  const tiene = s.libres.reduce((n, f) => n + f[2], 0), cogidos = s.libres.reduce((n, f) => n + f[3], 0);
+  const resumen = `<div class="presu"><small>${esInspector(a) ? 'VACACIONES Y ASUNTOS PROPIOS' : 'LIBRE DISPOSICIÓN'}</small><b>${a} · ${anio}</b><div><span><b>${cogidos}</b>COGIDOS</span><span class="${tiene < cogidos ? 'menos' : ''}"><b>${tiene - cogidos}</b>LE QUEDAN</span></div></div>`;
   return `${quienYAnio(a, anio, anios)}
+    ${resumen}
     <div class="pcaja"><h4 class="rot">1 · PERMISO OFICIAL</h4><div class="pgrid">${esInspector(a) ? celda_p('V', 'Vacaciones', 'v') + celda_p('AP', 'Asuntos propios', 'ap') : `<div class="pdos"><span>${sigla('LD')}<b>Libre Disposición</b></span>${paso('ld', (+r.v || 0) + (+r.ap || 0))}</div>`}${celda_anios}<div class="pdos"><span>${sigla('HF')}<b>Horas de Formación *</b></span><b>${hfDias(fichaPermiso(a, anio))} ${hfDias(fichaPermiso(a, anio)) === 1 ? 'día' : 'días'}</b></div>${porAnios}</div></div>
     <div class="pcaja"><h4 class="rot">2 · ${esInspector(a) ? 'VACACIONES Y ASUNTOS PROPIOS' : 'LIBRE DISPOSICIÓN'}</h4>${tablaSaldo(s.libres, false, true)}</div>
     <div class="pcaja"><h4 class="rot">3 · OTROS PERMISOS</h4><p class="mu">Van aparte, no restan de los de arriba</p>${tablaSaldo(s.otros, false)}${NOTA_HF}
-      ${comp.map(([id, x]) => `<div class="linea"><span>Día compensado · ${esc(x.m)}</span><button data-a="permquita" data-id="${esc(id)}" aria-label="Quitar">✕</button></div>`).join('')}
-      <div class="compensa"><select name="permmotivo"><option>Tiro</option><option>Santa Rita</option><option>Otro</option></select><button data-a="permcomp">＋ Dar día compensado</button></div></div>
+      ${comp.map(([id, x]) => `<div class="linea"><span>Día de compensación · ${esc(x.m)}</span><button data-a="permquita" data-id="${esc(id)}" aria-label="Quitar">✕</button></div>`).join('')}
+      <div class="compensa"><select name="permmotivo"><option>Tiro</option><option>Santa Rita</option><option>Otro</option></select><button data-a="permcomp">＋ Dar día de compensación</button></div></div>
     <div class="pcaja">${listaDias('gdias', dias)}</div>
     <div class="botones"><button class="pri" data-a="permguardar">${b.sucio ? 'Guardar' : b.guardado ? 'Guardado' : 'Guardar'}</button></div>`;
 }
