@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.75';
+const VERSION = '6.76';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','VANT','APANT','LD','CP','EX','PAT']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -857,7 +857,7 @@ const vistas = {
         + plegable('quitar', 'x', jefe ? 'Corregir o eliminar importe' : 'Importes por funcionario', jefe ? 'Corregir errores de meses sin cerrar' : 'Solo consulta', ver(panelQuitar()))
         + plegable('revision', 'star', 'Visto bueno y cierre', 'Quién ha revisado y qué está cerrado', ver(panelRevision())))
       + citar
-      + (gestor() ? '<h6>PERSONAL</h6>' + caja(plegable('permisos', 'cal', 'Permisos', 'Días de cada uno y lo que le queda', panelPermisos()) + plegable('modperm', 'mas', 'Modificación de permisos', 'Añadir o quitar días', panelDias()) + (yo === 'INSPECTOR' ? plegable('vestuario', 'ropa', 'Vestuario · en pruebas', `${vestTodos().filter(p => vestEstado(p) === 'pend').length + vestSolicitudes().filter(x => x.estado === 'pend').length} por resolver`, panelVestuario()) + plegable('apuntos', 'ropa', 'Asignación puntos vestuario', `${apHoy()} · ${vestAsignado(apHoy())} puntos`, apPanel()) : '')) : '')
+      + (gestor() ? '<h6>PERSONAL</h6>' + caja(plegable('permisos', 'cal', 'Permisos', 'Días de cada uno y lo que le queda', panelPermisos()) + plegable('modperm', 'mas', 'Modificación de permisos', 'Añadir o quitar días', panelDias()) + plegable('horasf', 'cal', 'Horas de formación', 'Solo las justificadas', panelHF()) + (yo === 'INSPECTOR' ? plegable('vestuario', 'ropa', 'Vestuario · en pruebas', `${vestTodos().filter(p => vestEstado(p) === 'pend').length + vestSolicitudes().filter(x => x.estado === 'pend').length} por resolver`, panelVestuario()) + plegable('apuntos', 'ropa', 'Asignación puntos vestuario', `${apHoy()} · ${vestAsignado(apHoy())} puntos`, apPanel()) : '')) : '')
       + (jefe ? '<h6>MANDO</h6>' + caja(plegable('accidental', 'user', 'Jefe accidental', 'Dar el mando a un oficial', panelMando())) : '')
       + '<h6>HERRAMIENTAS</h6>' + caja(plegable('avisos', 'msg', 'Avisos por WhatsApp', 'Mensaje ya escrito', `<p class="mu">${esc(texto)}</p><div class="botones"><a class="boton pri" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(texto)}">Avisar del turno</a><a class="boton" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(resumen)}">Enviar turnos libres</a></div>`)
         + (puedeCuadrante() ? plegable('excel', 'up', 'Importar cuadrante', 'Desde el Excel 7x7', `<p class="mu">Elige el archivo .xlsx. Sustituye las casillas de los días que traiga; los turnos asignados en la app se mantienen. No se guardan los motivos de baja.</p><input type="file" id="excel" accept=".xlsx">`) : '')
@@ -1653,12 +1653,16 @@ const vacAntiguedad = anios => [15, 20, 25, 30].filter(x => anios >= x).length;
 const apAntiguedad = anios => { const t = Math.floor(anios / 3); return t >= 8 ? t - 5 : t >= 6 ? 2 : 0; };
 // Con años de servicio se calculan; si no se han puesto, valen los días cargados de la hoja de permisos
 const diasAntiguedad = r => +r.anios ? [vacAntiguedad(+r.anios), apAntiguedad(+r.anios)] : [+r.vant || 0, +r.apant || 0];
+// Horas de Formación: solo cuentan las de cursos justificados, hasta 40 h al año (= 5 días, 8 h por día)
+const hfHoras = r => Object.values(r?.cursos || {}).reduce((n, c) => n + (+c.h || 0), 0);
+const hfDias = r => Math.floor(Math.min(40, hfHoras(r)) / 8);
+const NOTA_HF = '<p class="mu nota-hf">* HF: solo cuentan los cursos justificados. Cada 8 h = 1 día, con un tope de 40 h (5 días) al año.</p>';
 // V y AP se apuntan indistintamente: lo que sobra de uno gasta del otro. Los de antigüedad se anotan con su código
 // (V.ANT, AP.ANT); si se cogen más LD, V o AP de los que hay, lo que sobra gasta de la antigüedad que quede
 function saldoPermisos(dias, r, a) {
   const n = c => dias.filter(d => d.c === c).length, bv = +r.v || 0, ba = +r.ap || 0, [av, aa] = diasAntiguedad(r);
   const comp = Object.keys(r.comp || {}).length;
-  const otros = [['HF', 'Horas de Formación', +r.hf || 0, n('HF')], ['CP', 'Compensados', comp, n('CP')], ['EX', 'Exámenes', null, n('EX')]];
+  const otros = [['HF', 'Horas de Formación *', hfDias(r), n('HF')], ['CP', 'Compensados', comp, n('CP')], ['EX', 'Exámenes', null, n('EX')]];
   const nv = n('VANT'), na = n('APANT');
   const antiguedad = sobra => {
     const pv = Math.min(sobra, Math.max(0, av - nv)), pa = Math.min(sobra - pv, Math.max(0, aa - na));
@@ -1680,7 +1684,7 @@ function saldoPermisos(dias, r, a) {
 function restoPermisos(s, a) {
   const partes = [[esInspector(a) ? 'V/AP' : 'LD', s.quedan], ...s.otros.filter(o => o[2] !== null).map(([c, , t, g]) => [c, t - g])];
   const total = partes.reduce((n, [, q]) => n + q, 0), hay = partes.filter(([, q]) => q);
-  return { total, detalle:partes.slice(1).some(([, q]) => q) ? hay.map(([c, q]) => `${c} ${q}`).join(' · ') : '' };
+  return { total, detalle:partes.slice(1).some(([, q]) => q) ? hay.map(([c, q]) => `${c}${c === 'HF' ? '*' : ''} ${q}`).join(' · ') : '' };
 }
 const sigla = c => `<s class="c-${c === '+A' ? 'ant' : c}">${etq(c)}</s>`;
 function tablaSaldo(filas, mio, total) {
@@ -1716,7 +1720,7 @@ function misPermisos(anio) {
     return `<span class="hoja"><em class="c-${c}">${t({ month:'short' }).slice(0, 3)}</em><b>${d.getDate()}</b><small>${soloPerm.has(c + f) ? 'solo perm.' : f > hoy ? 'previsto' : t({ weekday:'short' })}</small></span>`; };
   const concepto = c => {
     const l = usados[c] || [], q = quedan(c), n = s ? `<strong>${l.length}<small>cogidos</small></strong><strong class="pm-q ${q < 0 ? 'menos' : ''}">${q ?? '–'}<small>${q === 1 ? 'queda' : 'quedan'}</small></strong>` : `<strong>${l.length}</strong>`;
-    const cabeza = `<s class="c-${c}">${etq(c)}</s><span><b>${TEXTO_TURNO[c]}</b><small>${l.length ? 'Toca para ver los días' : 'Ninguno'}</small></span>${n}<i></i>`;
+    const cabeza = `<s class="c-${c}">${etq(c)}</s><span><b>${TEXTO_TURNO[c]}${c === 'HF' ? ' *' : ''}</b><small>${l.length ? 'Toca para ver los días' : 'Ninguno'}</small></span>${n}<i></i>`;
     return l.length ? desplegable('perm' + c, 'pm-tipo', cabeza, `<div class="hojas">${l.map(f => hoja(f, c)).join('')}</div>`) : `<div class="pm-tipo solo ${q > 0 ? '' : 'cero'}"><div>${cabeza}</div></div>`;
   };
   return desplegable('perm', 'pm', `<span class="pm-arriba"><span class="pm-divisa">${divisa(a[0] === 'J', a[0] === 'O')}${a === 'J-1' ? distintivo : ''}</span>
@@ -1724,7 +1728,25 @@ function misPermisos(anio) {
       ${cifra(total, total === 1 ? 'día cogido' : 'días cogidos')}${s ? cifra(resto.total, (resto.total === 1 ? 'me queda' : 'me quedan') + (resto.detalle ? `<i>${resto.detalle}</i>` : ''), 'pm-quedan') : ''}</span>
     <span class="pm-barra">${hay.map(c => `<i class="c-${c}" style="flex:${usados[c].length}"></i>`).join('')}</span>
     <span class="pm-leyenda">${hay.map(c => `<small><i class="c-${c}"></i>${etq(c)} <b>${usados[c].length}</b></small>`).join('')}<small class="ver"></small></span>`,
-    `<p class="mu">Los de ${anio} se gastan hasta el 31 de enero de ${Number(anio) + 1}.</p>` + permisosDe(a).map(concepto).join(''));
+    `<p class="mu">Los de ${anio} se gastan hasta el 31 de enero de ${Number(anio) + 1}.</p>` + permisosDe(a).map(concepto).join('') + (s ? hfCursos(r) + NOTA_HF : ''));
+}
+
+// Cursos justificados que ve cada uno
+const hfCursos = r => { const l = Object.values(r?.cursos || {});
+  return `<div class="hfc"><em>CURSOS JUSTIFICADOS · ${hfHoras(r)} h</em>${l.map(c => `<div class="hf-f"><span>${esc(c.n)}</span><strong>${+c.h} h</strong></div>`).join('') || '<p class="mu">Ninguno. Entrega el justificante del curso a Jefatura.</p>'}</div>`; };
+// Gestión › Horas de formación
+let hfN = { n:'', h:'', visto:false };
+function panelHF() {
+  const a = personaPermisos(), anio = anioPermisos(), f = fichaPermiso(a, anio), horas = hfHoras(f), toca = hfDias(f);
+  const cogidos = diasPermiso(a, anio).filter(d => d.c === 'HF').length, quedan = toca - cogidos;
+  return `<div class="ap hf">${quienYAnio(a, anio, [...new Set(['2026', '2027', anioDePermiso(new Date())])].sort())}
+    <div class="hf-tres"><div><b>${horas} h</b><small>justificadas</small></div><div><b>${cogidos}</b><small>días cogidos</small></div><div><b class="${quedan < 0 ? 'mal' : ''}">${quedan}</b><small>días le quedan</small></div></div>
+    <p class="mu">Le corresponden ${toca} ${toca === 1 ? 'día' : 'días'}${horas > 40 ? ' (tope de 40 h)' : ''}.</p>
+    ${quedan < 0 ? `<p class="hf-av">⚠ Ha cogido ${-quedan} ${quedan === -1 ? 'día' : 'días'} más de los que tiene justificados.</p>` : ''}
+    <h5>CURSOS JUSTIFICADOS</h5>${Object.entries(f?.cursos || {}).map(([id, c]) => `<div class="hf-f"><span>${esc(c.n)}</span><strong>${+c.h} h</strong><button data-a="hf" data-q="quitar" data-v="${esc(id)}" aria-label="Quitar curso">✕</button></div>`).join('') || '<p class="mu">Ninguno apuntado.</p>'}
+    <h5>AÑADIR CURSO</h5><input name="hfn" maxlength="120" placeholder="Nombre del curso y entidad" value="${esc(hfN.n)}"><input name="hfh" inputmode="numeric" maxlength="3" placeholder="Horas" value="${esc(hfN.h)}">
+    <label class="hf-ok"><input type="checkbox" name="hfvisto" ${hfN.visto ? 'checked' : ''}> He visto el justificante</label>
+    <button class="ap-g" data-a="hf" data-q="anadir">Añadir horas</button></div>`;
 }
 
 // Gestión › Permisos: lo rellena la Jefatura para cada persona y año
@@ -1745,7 +1767,7 @@ function borradorPermiso() {
 const quienYAnio = (a, anio, anios) => `<div class="pdoble"><label class="campo"><span>Funcionario</span><select name="permquien">${[['Mandos · Inspectores', x => x[0] === 'J'], ['Mandos · Oficiales', x => x[0] === 'O'], ['Agentes', x => x[0] === 'A']].map(([t, es]) => `<optgroup label="${t}">${TODOS().filter(es).map(x => `<option ${x === a ? 'selected' : ''}>${x}</option>`).join('')}</optgroup>`).join('')}</select></label>
   ${anios ? `<label class="campo"><span>Año</span><select name="permanio">${anios.map(x => `<option ${x === anio ? 'selected' : ''}>${x}</option>`).join('')}</select></label>` : ''}</div>`;
 function panelPermisos() {
-  const a = personaPermisos(), anio = anioPermisos(), b = borradorPermiso(), r = b.r, dias = diasPermiso(a, anio), s = saldoPermisos(dias, r, a);
+  const a = personaPermisos(), anio = anioPermisos(), b = borradorPermiso(), r = b.r, dias = diasPermiso(a, anio), s = saldoPermisos(dias, { ...r, cursos:fichaPermiso(a, anio)?.cursos }, a);
   const paso = (campo, n) => `<span class="paso"><button data-a="perm" data-c="${campo}" data-n="-1" aria-label="Uno menos">−</button><b>${n}</b><button data-a="perm" data-c="${campo}" data-n="1" aria-label="Uno más">+</button></span>`;
   const celda_p = (c, t, campo) => `<div class="pdos"><span>${sigla(c)}<b>${t}</b></span>${paso(campo, r[campo])}</div>`;
   const celda_anios = `<div class="pdos"><span>${sigla('+A')}<b>Años de servicio</b></span><span class="paso"><button data-a="perm" data-c="anios" data-n="-1" aria-label="Uno menos">−</button><input name="permanios" inputmode="numeric" maxlength="2" value="${r.anios}" aria-label="Años de servicio"><button data-a="perm" data-c="anios" data-n="1" aria-label="Uno más">+</button></span></div>`;
@@ -1754,9 +1776,9 @@ function panelPermisos() {
   const anios = [...new Set(['2026', '2027', anioDePermiso(new Date())])].sort();
   const comp = Object.entries(r.comp);
   return `${quienYAnio(a, anio, anios)}
-    <div class="pcaja"><h4 class="rot">1 · PERMISO OFICIAL</h4><div class="pgrid">${esInspector(a) ? celda_p('V', 'Vacaciones', 'v') + celda_p('AP', 'Asuntos propios', 'ap') : `<div class="pdos"><span>${sigla('LD')}<b>Libre Disposición</b></span>${paso('ld', (+r.v || 0) + (+r.ap || 0))}</div>`}${celda_anios}${celda_p('HF', 'Horas de Formación', 'hf')}${porAnios}</div></div>
+    <div class="pcaja"><h4 class="rot">1 · PERMISO OFICIAL</h4><div class="pgrid">${esInspector(a) ? celda_p('V', 'Vacaciones', 'v') + celda_p('AP', 'Asuntos propios', 'ap') : `<div class="pdos"><span>${sigla('LD')}<b>Libre Disposición</b></span>${paso('ld', (+r.v || 0) + (+r.ap || 0))}</div>`}${celda_anios}<div class="pdos"><span>${sigla('HF')}<b>Horas de Formación *</b></span><b>${hfDias(fichaPermiso(a, anio))} ${hfDias(fichaPermiso(a, anio)) === 1 ? 'día' : 'días'}</b></div>${porAnios}</div></div>
     <div class="pcaja"><h4 class="rot">2 · ${esInspector(a) ? 'VACACIONES Y ASUNTOS PROPIOS' : 'LIBRE DISPOSICIÓN'}</h4>${tablaSaldo(s.libres, false, true)}</div>
-    <div class="pcaja"><h4 class="rot">3 · OTROS PERMISOS</h4><p class="mu">Van aparte, no restan de los de arriba</p>${tablaSaldo(s.otros, false)}
+    <div class="pcaja"><h4 class="rot">3 · OTROS PERMISOS</h4><p class="mu">Van aparte, no restan de los de arriba</p>${tablaSaldo(s.otros, false)}${NOTA_HF}
       ${comp.map(([id, x]) => `<div class="linea"><span>Día compensado · ${esc(x.m)}</span><button data-a="permquita" data-id="${esc(id)}" aria-label="Quitar">✕</button></div>`).join('')}
       <div class="compensa"><select name="permmotivo"><option>Tiro</option><option>Santa Rita</option><option>Otro</option></select><button data-a="permcomp">＋ Dar día compensado</button></div></div>
     <div class="pcaja">${listaDias('gdias', dias)}</div>
@@ -1765,7 +1787,7 @@ function panelPermisos() {
 async function guardarPermiso() {
   const b = borradorPermiso();
   try { const antes = fichaPermiso(personaPermisos(), anioPermisos());
-    await ponerDato(`permisos/${anioPermisos()}/${cuenta(personaPermisos())}`, { ...b.r, extra:antes?.extra || null, quita:antes?.quita || null, enero:antes?.enero || null }); permBorrador = null; pintar(); }
+    await ponerDato(`permisos/${anioPermisos()}/${cuenta(personaPermisos())}`, { ...b.r, cursos:antes?.cursos || null, extra:antes?.extra || null, quita:antes?.quita || null, enero:antes?.enero || null }); permBorrador = null; pintar(); }
   catch (err) { console.error(err); alert('No se ha podido guardar. Comprueba que las reglas nuevas están publicadas en Firebase.'); }
 }
 
@@ -1887,7 +1909,7 @@ function plantilla(anio) {
   return `<div class="botones"><button data-a="plantilla">‹ Volver al cuadrante</button></div>
     <div class="cabeza"><div><img src="escudo.png" alt=""><span><b>Permisos de la plantilla</b><small>Policía Local · San Miguel de Salinas</small></span><em>${anio}</em></div>
       <div class="pdatos">${[[todos.reduce((n, x) => n + x.d.length, 0), 'días apuntados'], [suma_('LD'), 'de libre disposición'], [suma_('V') + suma_('AP'), 'V y AP (inspectores)']].map(([n, t]) => `<div><b>${n}</b><small>${t}</small></div>`).join('')}</div></div>
-    <h4 class="rot">MANDOS</h4>${todos.filter(x => x.a[0] !== 'A').map(tarjeta).join('')}<h4 class="rot">AGENTES</h4>${todos.filter(x => x.a[0] === 'A').map(tarjeta).join('')}`;
+    ${NOTA_HF}<h4 class="rot">MANDOS</h4>${todos.filter(x => x.a[0] !== 'A').map(tarjeta).join('')}<h4 class="rot">AGENTES</h4>${todos.filter(x => x.a[0] === 'A').map(tarjeta).join('')}`;
 }
 
 // Documentación: desplegable al final de Inicio
@@ -3005,6 +3027,14 @@ $('#vista').onclick = async e => {
   if (a === 'permcomp' && gestor()) { const b = borradorPermiso(); b.r.comp['c' + Date.now()] = { m:$('#vista [name=permmotivo]').value }; b.sucio = true; document.activeElement.blur(); return pintar(); }
   if (a === 'permquita' && gestor()) { const b = borradorPermiso(); delete b.r.comp[t.dataset.id]; b.sucio = true; return pintar(); }
   if (a === 'permguardar' && gestor()) return guardarPermiso();
+  if (a === 'hf' && gestor()) {
+    const { q, v } = e.target.closest('[data-a]').dataset, quien = personaPermisos(), ruta = `permisos/${anioPermisos()}/${cuenta(quien)}/cursos/`;
+    if (q === 'quitar') { const c = fichaPermiso(quien, anioPermisos())?.cursos?.[v]; return confirmar('¿Quitar el curso?', `${quien}: ${c?.n || ''} (${c?.h || 0} h)`, () => ponerDato(ruta + v, null).then(pintar, sinPermiso), 'Quitar'); }
+    const n = hfN.n.trim(), h = parseInt(hfN.h, 10);
+    if (!n || !(h > 0) || !hfN.visto) return confirmar('Faltan datos', 'Escribe el nombre del curso y las horas, y marca que has visto el justificante.', () => {}, 'Entendido');
+    document.activeElement.blur();
+    return ponerDato(ruta + 'c' + Date.now(), { n, h }).then(() => { hfN = { n:'', h:'', visto:false }; pintar(); }, sinPermiso);
+  }
   if (a === 'mdf' && gestor()) return tocarDias(t.dataset.q, t.dataset.v);
   if (a === 'sughecho') ponerDato(`sugerencias/${t.dataset.id}/hecho`, Date.now());
   if (a === 'sugborrar') { const sid = t.dataset.id; return confirmar('¿Borrar la sugerencia?', 'No se puede recuperar.', () => ponerDato('sugerencias/' + sid, null)); }
@@ -3177,3 +3207,4 @@ if ('serviceWorker' in navigator) {
   });
 }
 conectar().catch(err => { console.error(err); $('#modo').textContent = 'Error de conexión'; });
+$('#vista').addEventListener('input', e => { const k = { hfn:'n', hfh:'h', hfvisto:'visto' }[e.target.name]; if (k) hfN[k] = k === 'visto' ? e.target.checked : e.target.value; });

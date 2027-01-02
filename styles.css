@@ -636,3 +636,13 @@ details.vped>summary{list-style:none;cursor:pointer}details.vped>summary::-webki
 .ap details.ap-h>summary::after{content:"›";position:static;font-size:20px;line-height:1}.ap details.ap-h[open]>summary::after{content:"⌄"}.ap details.ap-h[open]>summary{margin-bottom:8px}
 .ap .ap-f{display:flex;align-items:center;gap:10px;margin-bottom:8px;padding:13px 14px;border-radius:14px;background:#ffffff0a;border:1px solid #ffffff17;color:#fff}
 .ap-f b{font-size:17px}.ap-f span{flex:1;color:#aab6d8;font-size:12px;font-weight:500}.ap-f strong{color:#f6dc8f;font-size:20px}
+
+/* Horas de formación justificadas */
+.nota-hf{font-size:11.5px;margin:8px 0 0}
+.hf-tres{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}.hf-tres div{background:#0a1130;border-radius:14px;padding:12px 4px;text-align:center;color:#fff}.hf-tres b{display:block;font-size:22px;color:#f6dc8f}.hf-tres b.mal{color:#ff8f8f}.hf-tres small{color:#93a1c4}
+.hf-av{background:#5b1f2a;border:1px solid #e06a6a;border-radius:12px;padding:10px 12px;font-size:13px;color:#fff}
+.hf-f{display:flex;align-items:center;gap:10px;margin-bottom:8px;padding:12px;border-radius:14px;background:#ffffff0a;border:1px solid #ffffff17;color:#fff;text-align:left}.hf-f span{flex:1;font-size:13px;font-weight:700}.hf-f strong{color:#f6dc8f;white-space:nowrap}
+.ap.hf .hf-f button{background:none;border:0;color:#93a1c4;padding:4px 6px}
+.ap.hf>input{display:block;width:100%;margin:0 0 8px}.hf-ok{display:flex;align-items:center;gap:9px;font-size:13px;margin:4px 0 0}.hf-ok input{width:18px;height:18px;margin:0}
+.hfc{margin-top:12px}.hfc em{display:block;font-style:normal;font-size:11px;letter-spacing:.16em;font-weight:800;color:#e9c766;margin-bottom:8px}
+.ap.hf h5{margin:18px 0 8px;font-size:11px;letter-spacing:.18em;color:#e9c766}
