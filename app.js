@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.85';
+const VERSION = '6.86';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','VANT','APANT','LD','CP','EX','PAT']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -545,7 +545,7 @@ const elegir = async id => {
 };
 // Mientras convivan la app y el grupo: recuerda mandar al grupo cómo quedan los turnos
 const turnoCogido = o => ventana(`<div class="envio"><i>✓</i><h2>Turno cogido</h2><b>${esc(mayus(dia(o.fecha)))} · ${TURNOS[o.turno]} · ${HORAS[o.turno]}</b><p>Avisa al grupo para que vean cómo quedan los turnos.</p>
-  <a class="boton pri" target="_blank" rel="noopener" data-h="cerrar" href="https://wa.me/?text=${encodeURIComponent(mensajeElegido())}">${ICONO_WA}Enviar al grupo</a><button type="button" data-h="cerrar">Ahora no</button></div>`);
+  <a class="boton pri" target="_blank" rel="noopener" data-h="cerrar" href="https://api.whatsapp.com/send?text=${encodeURIComponent(mensajeElegido())}">${ICONO_WA}Enviar al grupo</a><button type="button" data-h="cerrar">Ahora no</button></div>`);
 
 const pasar = (quien, saltado) => guardar(e => {
   if (e.parada && !saltado) return false;
@@ -742,7 +742,7 @@ const vistas = {
     const turno = ([id, o]) => {
       const no = !o.agente && !gestor() && !oficial() ? motivo(estado, yo, o) : '';
       const d = new Date(o.fecha + 'T12:00');
-      const wa = conIcono(o) ? `<a class="wa" target="_blank" rel="noopener" aria-label="Enviar por WhatsApp" href="https://wa.me/?text=${encodeURIComponent(mensajeElegido())}">${ICONO_WA}</a>` : '';
+      const wa = conIcono(o) ? `<a class="wa" target="_blank" rel="noopener" aria-label="Enviar por WhatsApp" href="https://api.whatsapp.com/send?text=${encodeURIComponent(mensajeElegido())}">${ICONO_WA}</a>` : '';
       const der = o.agente ? `${wa}<span class="pill ok">✓ ${esc(o.agente)}</span>`
         : no ? '<span class="pill">Bloqueado</span>'
         : toca === yo && !parada ? `<button class="btn2 pri" data-a="elegir" data-id="${esc(id)}">Me lo quedo</button>` : '<span class="pill">Libre</span>';
@@ -870,7 +870,7 @@ const vistas = {
       + citar
       + (gestor() ? '<h6>PERSONAL</h6>' + caja(plegable('permisos', 'cal', 'Permisos', 'Días de cada uno y lo que le queda', panelPermisos()) + plegable('modperm', 'mas', 'Modificación de permisos', 'Añadir o quitar días', panelDias()) + plegable('horasf', 'cal', 'Horas de formación', titPendientes().length ? `${titPendientes().length} por validar` : 'Solo las justificadas', panelHF()) + (yo === 'INSPECTOR' ? plegable('vestuario', 'ropa', 'Vestuario · en pruebas', `${vestTodos().filter(p => vestEstado(p) === 'pend').length + vestSolicitudes().filter(x => x.estado === 'pend').length} por resolver`, panelVestuario()) + plegable('apuntos', 'ropa', 'Asignación puntos vestuario', `${apHoy()} · ${vestAsignado(apHoy())} puntos`, apPanel()) : '')) : '')
       + (jefe ? '<h6>MANDO</h6>' + caja(plegable('accidental', 'user', 'Jefe accidental', 'Dar el mando a un oficial', panelMando())) : '')
-      + '<h6>HERRAMIENTAS</h6>' + caja(plegable('avisos', 'msg', 'Avisos por WhatsApp', 'Mensaje ya escrito', `<p class="mu">${esc(texto)}</p><div class="botones"><a class="boton pri" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(texto)}">Avisar del turno</a><a class="boton" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(resumen)}">Enviar turnos libres</a></div>`)
+      + '<h6>HERRAMIENTAS</h6>' + caja(plegable('avisos', 'msg', 'Avisos por WhatsApp', 'Mensaje ya escrito', `<p class="mu">${esc(texto)}</p><div class="botones"><a class="boton pri" target="_blank" rel="noopener" href="https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}">Avisar del turno</a><a class="boton" target="_blank" rel="noopener" href="https://api.whatsapp.com/send?text=${encodeURIComponent(resumen)}">Enviar turnos libres</a></div>`)
         + (puedeCuadrante() ? plegable('excel', 'up', 'Importar cuadrante', 'Desde el Excel 7x7', `<p class="mu">Elige el archivo .xlsx. Sustituye las casillas de los días que traiga; los turnos asignados en la app se mantienen. No se guardan los motivos de baja.</p><input type="file" id="excel" accept=".xlsx">`) : '')
         + plegable('copia', 'dl', 'Copia de seguridad', 'Guardar los datos en un archivo', `<p class="mu">Incluye turnos, puntos, cuadrante, avisos, motivos, precios y conceptos. Tiene datos de los compañeros: guárdalo en el Drive oficial.</p><button class="pri" data-a="copia">Descargar copia</button>`)
         + (jefe ? plegable('ajustes', 'set', 'Reparto y pruebas', 'Plazos y reinicio', `<div class="botones"><button data-a="primero">Empezar por el primero</button>${EN_LINEA ? '' : '<button data-a="reiniciar">Reiniciar demo</button>'}</div>`) : ''));
