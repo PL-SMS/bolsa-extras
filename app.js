@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.82';
+const VERSION = '6.83';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','VANT','APANT','LD','CP','EX','PAT']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -2492,15 +2492,65 @@ function felicitar() {
   escribir(marca, '1');
   ponerDato(`leidos/anio2027/${clave(yo)}`, Date.now());
 }
-// En PC y tablet apaisada (1000 px o más) las pantallas se reparten en dos columnas
+// Tablet y ordenador: menú a la izquierda e Inicio en bloques. Se pide que el lado corto de la pantalla
+// tenga 600 px o más para que un móvil girado (o el teclado abierto) no cambie la disposición
+const PANEL = matchMedia('(min-width:700px) and (min-device-width:600px) and (min-device-height:600px)');
+// Desde 1000 px de ancho las pantallas se reparten además en dos columnas
 const ANCHAS = [matchMedia('(min-width:1000px)'), matchMedia('(min-width:1600px)')];
-ANCHAS.forEach(m => m.addEventListener('change', () => { document.activeElement?.blur?.(); pintar(); }));
+[PANEL, ...ANCHAS].forEach(m => m.addEventListener('change', () => { document.activeElement?.blur?.(); pintar(); }));
+const ROTULOS = { turnos:'Turnos', clasif:'Puntos', cuadrante:'Cuadrante', vestuario:'Vestuario', gestion:'Gestión', ajustes:'Ajustes' };
+const nodo = (tag, clase) => { const e = document.createElement(tag); if (clase) e.className = clase; return e; };
+
+// Inicio: el saludo y los cuatro datos en una cabecera, y el resto en bloques alineados
+function inicioPanel(m) {
+  if (m.querySelector(':scope > .ph')) return;
+  const todo = [...m.children], saludo = todo[0], datos = todo.find(e => e.matches('.g2'));
+  if (!saludo?.querySelector('.hero') || !datos) return;
+  const semana_ = todo.find(e => e.matches('.sem')), ahora = todo.find(e => e.querySelector(':scope > .r > button.btn2[data-a="ir"]'));
+  const bloques = [];
+  let b = null;
+  todo.filter(e => ![saludo, datos, semana_, ahora].includes(e)).forEach(e => {
+    if (e.matches('h6')) bloques.push(b = { titulo:e.textContent.trim(), cosas:[] }); else b?.cosas.push(e);
+  });
+  const saca = t => { const i = bloques.findIndex(x => x.titulo.includes(t)); return i < 0 ? null : bloques.splice(i, 1)[0]; };
+  const seccion = (titulo, ...cosas) => {
+    const s = nodo('section', 'sc'), h = nodo('h6'), c = nodo('div', 'sc-c');
+    h.textContent = titulo; c.append(...cosas.filter(Boolean)); s.append(h, c); return s;
+  };
+  const bloque = x => x && seccion(x.titulo, ...x.cosas);
+  const fila = (clase, ...s) => { s = s.filter(Boolean); if (!s.length) return; const f = nodo('div', 'fl ' + (s.length > 1 ? clase : '')); f.append(...s); m.append(f); };
+
+  const cab = nodo('div', 'ph'), marca = nodo('img', 'marc');
+  marca.src = 'escudo.png'; marca.alt = '';
+  cab.append(marca, ...saludo.children, datos);
+  m.replaceChildren(cab);
+  const citas = saca('CITACIONES'), extra_ = saca('EXTRA'), avisos = saca('TABL'), agenda = saca('AGENDA'), docs = saca('DOCUMENT');
+  fila('', bloque(citas));
+  if (semana_) {
+    const lado = [ahora, ...(extra_?.cosas || [])].filter(Boolean);
+    fila('f1', seccion('TU SEMANA', semana_), lado.length && seccion(ahora ? 'AHORA' : extra_.titulo, ...lado));
+    fila('f2', bloque(avisos), bloque(agenda), bloque(docs), ...bloques.map(bloque));
+  } else {
+    fila('f3', ahora && seccion('AHORA', ahora), bloque(avisos));
+    fila('f2', bloque(agenda), bloque(docs), ...bloques.map(bloque));
+  }
+}
+
 function pantallaAncha() {
   const m = $('#vista'); m.dataset.v = vista;
+  if (PANEL.matches) {
+    if (vista === 'inicio') return inicioPanel(m);
+    if (ROTULOS[vista] && m.children.length && !m.querySelector(':scope > .tit')) {
+      const t = nodo('div', 'tit'), h = nodo('h1'), f = nodo('span');
+      h.textContent = ROTULOS[vista];
+      f.textContent = mayus(new Date().toLocaleDateString('es-ES', { weekday:'long', day:'numeric', month:'long', year:'numeric' }));
+      t.append(h, f); m.prepend(t);
+    }
+  }
   if (!ANCHAS[0].matches || m.querySelector('.ancho2')) return;
   const raiz = vista === 'clasif' ? m.querySelector('.cl') : m;
   if (!raiz) return;
-  const hijos = [...raiz.children].filter(e => !e.matches('.subp')), desde = e => { const i = hijos.indexOf(e); return i > 0 ? hijos.slice(i) : []; };
+  const hijos = [...raiz.children].filter(e => !e.matches('.subp, .tit')), desde = e => { const i = hijos.indexOf(e); return i > 0 ? hijos.slice(i) : []; };
   let derecha = [], lado = false;
   if (vista === 'inicio' || vista === 'turnos') derecha = desde(hijos.find(e => e.matches('h6')));
   else if (vista === 'gestion') { const h = hijos.filter(e => e.matches('h6')); derecha = desde(h.find(e => e.textContent.trim().toLowerCase() === 'personal') || h[Math.ceil(h.length / 2)]); }
