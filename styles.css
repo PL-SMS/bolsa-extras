@@ -702,3 +702,40 @@ details.pm>summary{border:1px solid #d9bd7766;background:linear-gradient(165deg,
 .hfx-dias .mal{background:linear-gradient(180deg,#d62f3f50,#d62f3f14);border-color:#ff6b6b88;color:#ff9d9d}
 .hfx-cur:not(.pend):not(.no){border-left:1px solid #ffffff18}.hfx-cur i{border-color:#d9bd77;color:#d9bd77;box-shadow:none}
 .hfx .hfx-btn{background:linear-gradient(180deg,#ffffff0d,#ffffff03);border:1px solid #d9bd7799;color:#ecd9a6;box-shadow:none}
+/* Gestión › Permisos */
+[data-sec=permisos][data-sec] .pcaja{border:1px solid #d9bd7744;border-radius:22px;background:linear-gradient(165deg,#18234a,#0a1029 70%);box-shadow:0 12px 28px #0007;padding:16px 12px}
+[data-sec=permisos][data-sec] .rot{display:flex;align-items:center;gap:10px;color:#d9bd77;letter-spacing:.2em}
+[data-sec=permisos][data-sec] .rot:after{content:"";flex:1;height:1px;background:linear-gradient(90deg,#d9bd7755,transparent)}
+[data-sec=permisos][data-sec] select{border:1px solid #d9bd7740;border-radius:15px;background-color:#0d1534;font-weight:800}
+[data-sec=permisos][data-sec] .pdos,[data-sec=permisos][data-sec] .pant .pdos{border:1px solid #ffffff1a;border-radius:18px;background:linear-gradient(180deg,#ffffff0d,#ffffff03);box-shadow:inset 0 1px 0 #ffffff17;padding:13px 8px}
+[data-sec=permisos][data-sec] .paso b,[data-sec=permisos][data-sec] .paso input{font-size:30px;color:#fff;font-weight:800;border:0;background:none;min-width:44px}
+[data-sec=permisos][data-sec] .paso button{border-radius:50%;width:36px;height:36px;border:1px solid #d9bd7788;background:#ffffff08;color:#ecd9a6;box-shadow:none}
+[data-sec=permisos][data-sec] .pdos>b{font-size:20px;color:#fff}
+[data-sec=permisos][data-sec] .pant .pdos:first-child{border-color:#4fd39a55;background:linear-gradient(180deg,#22b5732e,#22b57308)}
+[data-sec=permisos][data-sec] .pant .pdos:last-child{border-color:#a88bff55;background:linear-gradient(180deg,#8b5cf62e,#8b5cf608)}
+[data-sec=permisos][data-sec] .pant .pdos>b{font-size:30px;color:#fff}
+[data-sec=permisos][data-sec] table.saldo{border-collapse:separate;border-spacing:0 7px}
+[data-sec=permisos][data-sec] table.saldo th{font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;border:0}
+[data-sec=permisos][data-sec] table.saldo td{border:0;background:#ffffff0a;padding-top:11px;padding-bottom:11px}
+[data-sec=permisos][data-sec] table.saldo td:first-child{border-radius:14px 0 0 14px}
+[data-sec=permisos][data-sec] table.saldo td:last-child{border-radius:0 14px 14px 0}
+[data-sec=permisos][data-sec] table.saldo td:nth-child(3){color:#9cc6ff;font-weight:800}
+[data-sec=permisos][data-sec] table.saldo td.q{color:#7be8b6;font-size:21px}
+[data-sec=permisos][data-sec] table.saldo td.q.cero{color:#7f8ab0}
+[data-sec=permisos][data-sec] table.saldo td.q.menos{color:#ff8a8a}
+[data-sec=permisos][data-sec] table.saldo tr.tot td{background:#d9bd771f;border:0;font-weight:800}
+[data-sec=permisos][data-sec] .compensa button,[data-sec=permisos][data-sec] .botones .pri{background:linear-gradient(180deg,#ffffff0d,#ffffff03);border:1px solid #d9bd7799;color:#ecd9a6;box-shadow:none;border-radius:16px;font-weight:800}
+[data-sec=permisos] .presu{border:1px solid #d9bd7766;border-radius:22px;padding:15px;margin:0 0 12px;text-align:left;background:radial-gradient(120% 90% at 50% 0,#27397a,#121c42 55%,#0a1029)}
+[data-sec=permisos] .presu>small{display:block;font-size:11px;font-weight:800;letter-spacing:.18em;color:#d9bd77}[data-sec=permisos] .presu>b{font-size:21px}
+[data-sec=permisos] .presu>div{display:flex;gap:10px;margin-top:12px}[data-sec=permisos] .presu span{flex:1;text-align:center;border-radius:18px;padding:10px 4px;border:1px solid #6ea8ff55;background:linear-gradient(180deg,#3b82f62e,#3b82f608);font-size:10px;letter-spacing:.2em;font-weight:800;color:#c3cbe4}
+[data-sec=permisos] .presu span b{display:block;font-size:40px;line-height:1.05;letter-spacing:0;color:#9cc6ff}
+[data-sec=permisos] .presu span+span{border-color:#4fd39a55;background:linear-gradient(180deg,#22b5732e,#22b57308)}[data-sec=permisos] .presu span+span b{color:#7be8b6}
+[data-sec=permisos] .presu span.menos{border-color:#ff6b6b66;background:linear-gradient(180deg,#d62f3f38,#d62f3f0a)}[data-sec=permisos] .presu span.menos b{color:#ff8a8a}
+[data-sec=permisos][data-sec] .pgrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+[data-sec=permisos][data-sec] .pdos{min-width:0;padding-left:4px;padding-right:4px}
+[data-sec=permisos][data-sec] .paso{gap:4px}
+[data-sec=permisos][data-sec] .paso button{width:32px;height:32px;flex:none}
+[data-sec=permisos][data-sec] .paso b,[data-sec=permisos][data-sec] .paso input{font-size:26px;min-width:0;width:38px}
+[data-sec=permisos][data-sec] table.saldo s{display:inline-block;margin-right:6px}
+[data-sec=permisos][data-sec] table.saldo td:first-child{padding-left:10px}
+[data-sec=permisos][data-sec] .botones{margin-top:10px}
