@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.76';
+const VERSION = '6.78';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','VANT','APANT','LD','CP','EX','PAT']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -168,7 +168,7 @@ function motivo(e, a, o, autorizado) {
 const completar = v => ({ ...inicial(), ...v, ...(v?.reparto || {}), ofertas:v?.reparto?.ofertas || {}, cambios:v?.cambios || {} });
 const REPARTO = ['ofertas','turno','pasadas','volver','log','desde'];
 // Fuera de «bolsa»: cada rama tiene sus propios permisos de lectura
-const extra = { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{}, aviso:null, accidental:{}, solicitudes:{}, hist2026:{}, sugerencias:{}, permisos:{}, vestuario:{} };
+const extra = { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{}, aviso:null, accidental:{}, solicitudes:{}, hist2026:{}, titulos:{}, sugerencias:{}, permisos:{}, vestuario:{} };
 const dato = k => EN_LINEA ? extra[k] : estado?.[k];
 const clave = a => a.replace('-', '').toLowerCase();
 // Nombre de la cuenta: la de J-2 es «inspector»
@@ -292,7 +292,7 @@ async function conectar() {
     const soltar_ = () => {
       dejarMotivos?.(); dejarMotivos = null; motivos = {};
       dejarExtra.forEach(f => f()); dejarExtra = [];
-      Object.assign(extra, { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{}, solicitudes:{}, hist2026:{}, sugerencias:{}, permisos:{}, vestuario:{}, leidosListo:false });
+      Object.assign(extra, { tarifas:null, precios:null, conceptos:{}, drive:null, revision:undefined, anulados:undefined, cierres:undefined, citaciones:{}, leidos:{}, solicitudes:{}, hist2026:{}, titulos:{}, sugerencias:{}, permisos:{}, vestuario:{}, leidosListo:false });
     };
     // Lo que se puede leer depende de quién entra; un oficial gana y pierde permisos según sus días de mando
     const suscribir = () => {
@@ -307,6 +307,9 @@ async function conectar() {
       // Permisos: la Jefatura los lee enteros; cada uno, solo los suyos
       if (gestor()) oir('permisos', v => extra.permisos = v || {});
       else for (const anio of new Set([2026, 2027, Number(anioDePermiso(new Date())), Number(anioDePermiso(new Date())) + 1])) oir(`permisos/${anio}/${n}`, v => (extra.permisos[anio] ||= {})[n] = v);
+      // Títulos de formación pendientes: la Jefatura ve todos; cada uno, los suyos
+      if (gestor()) oir('titulos', v => extra.titulos = v || {});
+      else oir(`titulos/${n}`, v => (extra.titulos ||= {})[n] = v || {});
       if (n === clave(SOPORTE)) oir('sugerencias', v => extra.sugerencias = v || {});
       if (vestVe()) oir('vestuario', v => extra.vestuario = v || {});
       oir('leidos', v => { extra.leidos = v || {}; extra.leidosListo = true; });
@@ -802,7 +805,7 @@ const vistas = {
       ['Avisos', 'Actívalos en esta pantalla, en cada móvil. Al cerrar sesión dejan de llegar.']]))}
     ${sec('organigrama', 'Organigrama', 'Mandos y grupos', organigrama())}
     ${sec('datos', 'Protección de datos', 'Qué se guarda y quién lo ve', '<p class="mu">Borrador pendiente de revisión por el Ayuntamiento.</p>' + lineas([
-      ['Qué se guarda', 'Número de agente (sin nombres ni teléfonos), cuadrante, citaciones (fecha, hora y juzgado), prolongaciones y juicios comunicados (con el número de carta de SYSPOL), puntos, turnos extra, avisos del tablón, enlaces a documentos, precios y conceptos para los informes, historial de movimientos y el identificador de cada móvil con avisos.'],
+      ['Qué se guarda', 'Los títulos de formación que subas (solo hasta que Jefatura los valide o rechace), número de agente (sin nombres ni teléfonos), cuadrante, citaciones (fecha, hora y juzgado), prolongaciones y juicios comunicados (con el número de carta de SYSPOL), puntos, turnos extra, avisos del tablón, enlaces a documentos, precios y conceptos para los informes, historial de movimientos y el identificador de cada móvil con avisos.'],
       ['Salud', 'Al leer el cuadrante del Drive no se guardan los motivos de baja.'],
       ['Quién lo ve', 'Solo las cuentas de la app. Cada agente ve su precio y sus conceptos; los precios de mandos y los conceptos de los demás solo los ven J-1, J-2 y, los días que tenga el mando, el oficial jefe accidental.'],
       ['Dónde está', 'En Firebase (Google), en servidores de Europa. Los avisos pasan por Cloudflare y van sin contenido.'],
@@ -857,7 +860,7 @@ const vistas = {
         + plegable('quitar', 'x', jefe ? 'Corregir o eliminar importe' : 'Importes por funcionario', jefe ? 'Corregir errores de meses sin cerrar' : 'Solo consulta', ver(panelQuitar()))
         + plegable('revision', 'star', 'Visto bueno y cierre', 'Quién ha revisado y qué está cerrado', ver(panelRevision())))
       + citar
-      + (gestor() ? '<h6>PERSONAL</h6>' + caja(plegable('permisos', 'cal', 'Permisos', 'Días de cada uno y lo que le queda', panelPermisos()) + plegable('modperm', 'mas', 'Modificación de permisos', 'Añadir o quitar días', panelDias()) + plegable('horasf', 'cal', 'Horas de formación', 'Solo las justificadas', panelHF()) + (yo === 'INSPECTOR' ? plegable('vestuario', 'ropa', 'Vestuario · en pruebas', `${vestTodos().filter(p => vestEstado(p) === 'pend').length + vestSolicitudes().filter(x => x.estado === 'pend').length} por resolver`, panelVestuario()) + plegable('apuntos', 'ropa', 'Asignación puntos vestuario', `${apHoy()} · ${vestAsignado(apHoy())} puntos`, apPanel()) : '')) : '')
+      + (gestor() ? '<h6>PERSONAL</h6>' + caja(plegable('permisos', 'cal', 'Permisos', 'Días de cada uno y lo que le queda', panelPermisos()) + plegable('modperm', 'mas', 'Modificación de permisos', 'Añadir o quitar días', panelDias()) + plegable('horasf', 'cal', 'Horas de formación', titPendientes().length ? `${titPendientes().length} por validar` : 'Solo las justificadas', panelHF()) + (yo === 'INSPECTOR' ? plegable('vestuario', 'ropa', 'Vestuario · en pruebas', `${vestTodos().filter(p => vestEstado(p) === 'pend').length + vestSolicitudes().filter(x => x.estado === 'pend').length} por resolver`, panelVestuario()) + plegable('apuntos', 'ropa', 'Asignación puntos vestuario', `${apHoy()} · ${vestAsignado(apHoy())} puntos`, apPanel()) : '')) : '')
       + (jefe ? '<h6>MANDO</h6>' + caja(plegable('accidental', 'user', 'Jefe accidental', 'Dar el mando a un oficial', panelMando())) : '')
       + '<h6>HERRAMIENTAS</h6>' + caja(plegable('avisos', 'msg', 'Avisos por WhatsApp', 'Mensaje ya escrito', `<p class="mu">${esc(texto)}</p><div class="botones"><a class="boton pri" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(texto)}">Avisar del turno</a><a class="boton" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(resumen)}">Enviar turnos libres</a></div>`)
         + (puedeCuadrante() ? plegable('excel', 'up', 'Importar cuadrante', 'Desde el Excel 7x7', `<p class="mu">Elige el archivo .xlsx. Sustituye las casillas de los días que traiga; los turnos asignados en la app se mantienen. No se guardan los motivos de baja.</p><input type="file" id="excel" accept=".xlsx">`) : '')
@@ -1718,36 +1721,115 @@ function misPermisos(anio) {
   const cifra = (n, texto, clase = '') => `<span class="pm-total ${clase} ${n < 0 ? 'menos' : ''}"><b>${n ?? '–'}</b><small>${texto}</small></span>`;
   const hoja = (f, c) => { const d = new Date(f + 'T12:00'), t = o => d.toLocaleDateString('es-ES', o).replace('.', '');
     return `<span class="hoja"><em class="c-${c}">${t({ month:'short' }).slice(0, 3)}</em><b>${d.getDate()}</b><small>${soloPerm.has(c + f) ? 'solo perm.' : f > hoy ? 'previsto' : t({ weekday:'short' })}</small></span>`; };
+  const NOMBRE = { VANT:'Vac. antigüedad', APANT:'A.P. antigüedad', HF:'Formación *', CP:'Compensación' };
   const concepto = c => {
-    const l = usados[c] || [], q = quedan(c), n = s ? `<strong>${l.length}<small>cogidos</small></strong><strong class="pm-q ${q < 0 ? 'menos' : ''}">${q ?? '–'}<small>${q === 1 ? 'queda' : 'quedan'}</small></strong>` : `<strong>${l.length}</strong>`;
-    const cabeza = `<s class="c-${c}">${etq(c)}</s><span><b>${TEXTO_TURNO[c]}${c === 'HF' ? ' *' : ''}</b><small>${l.length ? 'Toca para ver los días' : 'Ninguno'}</small></span>${n}<i></i>`;
-    return l.length ? desplegable('perm' + c, 'pm-tipo', cabeza, `<div class="hojas">${l.map(f => hoja(f, c)).join('')}</div>`) : `<div class="pm-tipo solo ${q > 0 ? '' : 'cero'}"><div>${cabeza}</div></div>`;
+    const l = usados[c] || [], q = quedan(c), t = s ? tiene[c] : null;
+    const cara = `<em class="pt-top c-${c}"></em><span class="pt-h"><s class="c-${c}">${etq(c)}</s><b>${NOMBRE[c] || TEXTO_TURNO[c]}</b></span>
+      <span class="pt-q ${q < 0 ? 'menos' : ''}"><b>${t != null ? q : l.length}</b><small>${t != null ? (q === 1 ? 'queda' : 'quedan') : 'cogidos'}</small></span>
+      <span class="pt-bar"><i class="c-${c}" style="width:${t ? Math.min(100, l.length / t * 100) : 0}%"></i></span>
+      <span class="pt-pie">${t != null ? `${l.length} de ${t} cogidos` : l.length ? 'Toca para ver los días' : 'Ninguno'}</span>`;
+    return l.length ? desplegable('perm' + c, 'pt', cara, `<div class="hojas">${l.map(f => hoja(f, c)).join('')}</div>`) : `<div class="pt solo"><div>${cara}</div></div>`;
   };
   return desplegable('perm', 'pm', `<span class="pm-arriba"><span class="pm-divisa">${divisa(a[0] === 'J', a[0] === 'O')}${a === 'J-1' ? distintivo : ''}</span>
-      <span class="pm-quien"><small>MIS PERMISOS</small><b>${a} · ${anio}</b></span>
-      ${cifra(total, total === 1 ? 'día cogido' : 'días cogidos')}${s ? cifra(resto.total, (resto.total === 1 ? 'me queda' : 'me quedan') + (resto.detalle ? `<i>${resto.detalle}</i>` : ''), 'pm-quedan') : ''}</span>
-    <span class="pm-barra">${hay.map(c => `<i class="c-${c}" style="flex:${usados[c].length}"></i>`).join('')}</span>
-    <span class="pm-leyenda">${hay.map(c => `<small><i class="c-${c}"></i>${etq(c)} <b>${usados[c].length}</b></small>`).join('')}<small class="ver"></small></span>`,
-    `<p class="mu">Los de ${anio} se gastan hasta el 31 de enero de ${Number(anio) + 1}.</p>` + permisosDe(a).map(concepto).join('') + (s ? hfCursos(r) + NOTA_HF : ''));
+      <span class="pm-quien"><small>MIS PERMISOS</small><b>${a} · ${anio}</b></span></span>
+    <span class="pm-num"><span><b>${total}</b><small>${total === 1 ? 'COGIDO' : 'COGIDOS'}</small></span>${s ? `<span class="oro ${resto.total < 0 ? 'menos' : ''}"><b>${resto.total}</b><small>${resto.total === 1 ? 'ME QUEDA' : 'ME QUEDAN'}</small>${resto.detalle ? `<i>${resto.detalle}</i>` : ''}</span>` : ''}</span>
+    <span class="pm-ver"></span>`,
+    `<p class="mu">Los de ${anio} se gastan hasta el 31 de enero de ${Number(anio) + 1}.</p><div class="pt-grid">${['V','AP','LD','VANT','APANT','CP','HF','EX'].filter(c => permisosDe(a).includes(c) && (c !== 'EX' || usados[c])).map(concepto).join('')}</div>${hfTarjeta(a, anio, false)}`);
 }
 
-// Cursos justificados que ve cada uno
-const hfCursos = r => { const l = Object.values(r?.cursos || {});
-  return `<div class="hfc"><em>CURSOS JUSTIFICADOS · ${hfHoras(r)} h</em>${l.map(c => `<div class="hf-f"><span>${esc(c.n)}</span><strong>${+c.h} h</strong></div>`).join('') || '<p class="mu">Ninguno. Entrega el justificante del curso a Jefatura.</p>'}</div>`; };
-// Gestión › Horas de formación
-let hfN = { n:'', h:'', visto:false };
-function panelHF() {
-  const a = personaPermisos(), anio = anioPermisos(), f = fichaPermiso(a, anio), horas = hfHoras(f), toca = hfDias(f);
-  const cogidos = diasPermiso(a, anio).filter(d => d.c === 'HF').length, quedan = toca - cogidos;
-  return `<div class="ap hf">${quienYAnio(a, anio, [...new Set(['2026', '2027', anioDePermiso(new Date())])].sort())}
-    <div class="hf-tres"><div><b>${horas} h</b><small>justificadas</small></div><div><b>${cogidos}</b><small>días cogidos</small></div><div><b class="${quedan < 0 ? 'mal' : ''}">${quedan}</b><small>días le quedan</small></div></div>
-    <p class="mu">Le corresponden ${toca} ${toca === 1 ? 'día' : 'días'}${horas > 40 ? ' (tope de 40 h)' : ''}.</p>
-    ${quedan < 0 ? `<p class="hf-av">⚠ Ha cogido ${-quedan} ${quedan === -1 ? 'día' : 'días'} más de los que tiene justificados.</p>` : ''}
-    <h5>CURSOS JUSTIFICADOS</h5>${Object.entries(f?.cursos || {}).map(([id, c]) => `<div class="hf-f"><span>${esc(c.n)}</span><strong>${+c.h} h</strong><button data-a="hf" data-q="quitar" data-v="${esc(id)}" aria-label="Quitar curso">✕</button></div>`).join('') || '<p class="mu">Ninguno apuntado.</p>'}
-    <h5>AÑADIR CURSO</h5><input name="hfn" maxlength="120" placeholder="Nombre del curso y entidad" value="${esc(hfN.n)}"><input name="hfh" inputmode="numeric" maxlength="3" placeholder="Horas" value="${esc(hfN.h)}">
-    <label class="hf-ok"><input type="checkbox" name="hfvisto" ${hfN.visto ? 'checked' : ''}> He visto el justificante</label>
-    <button class="ap-g" data-a="hf" data-q="anadir">Añadir horas</button></div>`;
+// Tarjeta de Horas de Formación: anillo de 40 h, una casilla por día y los cursos acreditados
+let hfN = { n:'', h:'', visto:false }, hfAbre = false;
+function hfTarjeta(a, anio, jefe) {
+  const f = fichaPermiso(a, anio), horas = hfHoras(f), cuenta40 = Math.min(40, horas), toca = hfDias(f);
+  const cogidos = diasPermiso(a, anio).filter(d => d.c === 'HF').length, exceso = cogidos - toca;
+  const casillas = [...Array(Math.max(5, cogidos))].map((_, i) => i < cogidos ? (i < toca ? ['gas', '✓', 'COGIDO'] : ['mal', '!', 'COGIDO'])
+    : i < toca ? ['lib', '★', 'LIBRE'] : ['no', '–', 'SIN JUST.']).map(([c, i, t]) => `<div class="${c}"><b>${i}</b>${t}</div>`).join('');
+  const mios = Object.entries(dato('titulos')?.[cuenta(a)] || {}).filter(([, t]) => t.anio === anio);
+  const enviados = jefe ? '' : mios.map(([id, t]) => `<div class="hfx-cur ${t.estado === 'no' ? 'no' : 'pend'}"><i>${t.estado === 'no' ? '✕' : '…'}</i><span>${esc(t.n)}<small>${t.estado === 'no' ? 'RECHAZADO' : 'PENDIENTE DE JEFATURA'}</small></span><strong>${+t.h}<u> h</u></strong><button data-a="tit" data-q="retirar" data-v="${esc(id)}" aria-label="Quitar">✕</button></div>`).join('');
+  const subir = jefe ? '' : titAbre ? `<div class="hfx-form"><label class="hfx-foto"><input type="file" name="titfile" accept="image/*,application/pdf"><b>${titN.data ? '✓ ' + esc(titN.nombre) : '📷 Hacer foto o elegir PDF'}</b><small>Tapa el DNI si aparece en el título</small></label>
+      <input name="titn" maxlength="120" placeholder="Nombre del curso" value="${esc(titN.n)}"><input name="tith" inputmode="numeric" maxlength="3" placeholder="Horas" value="${esc(titN.h)}">
+      <button class="hfx-btn" data-a="tit" data-q="enviar" data-anio="${anio}">Enviar a Jefatura</button><button class="hfx-no" data-a="tit" data-q="cerrar">Cancelar</button></div>`
+    : '<button class="hfx-btn" data-a="tit" data-q="abrir">⤒ Subir mi título</button>';
+  const cursos = Object.entries(f?.cursos || {}).map(([id, c]) => `<div class="hfx-cur"><i>✓</i><span>${esc(c.n)}<small>JUSTIFICADO</small></span><strong>${+c.h}<u> h</u></strong>${jefe ? `<button data-a="hf" data-q="quitar" data-v="${esc(id)}" aria-label="Quitar curso">✕</button>` : ''}</div>`).join('')
+    || (!jefe && mios.length ? '' : `<p class="hfx-sub">${jefe ? 'Ningún curso apuntado.' : 'Ninguno todavía. Sube tu título para que Jefatura lo valide.'}</p>`);
+  return `<div class="hfx"><div class="hfx-c">
+    <div class="hfx-cab"><img src="escudo.png" alt=""><div><small>${jefe ? 'POLICÍA LOCAL' : 'MIS HORAS DE FORMACIÓN *'}</small><b>${jefe ? 'Horas de Formación' : `${a} · ${anio}`}</b></div></div>
+    ${jefe ? quienYAnio(a, anio, [...new Set(['2026', '2027', anioDePermiso(new Date())])].sort()) : ''}
+    <div class="hfx-aro" style="--p:${cuenta40 / 40 * 100}%"><div><b>${cuenta40}</b><span>${cuenta40 === 40 ? 'HORAS JUST.' : 'DE 40 H'}</span></div></div>
+    <p class="hfx-sub">${jefe ? 'Equivalen a' : 'Te corresponden'} <em>${toca} ${toca === 1 ? 'día' : 'días'}</em>${horas >= 40 ? ' · tope alcanzado' : ''}</p>
+    <div class="hfx-dias">${casillas}</div>
+    ${exceso > 0 ? `<p class="hfx-av">⚠ ${jefe ? 'Ha cogido' : 'Has cogido'} ${exceso} ${exceso === 1 ? 'día' : 'días'} más de los justificados.</p>` : ''}
+    <h5>${jefe ? 'CURSOS ACREDITADOS' : 'MIS CURSOS'}</h5>${cursos}${enviados}${subir}
+    ${!jefe ? '<p class="hfx-nota">* Solo cuentan los cursos justificados.<br>8 h = 1 día · máximo 40 h (5 días) al año.</p>'
+      : hfAbre ? `<div class="hfx-form"><input name="hfn" maxlength="120" placeholder="Nombre del curso y entidad" value="${esc(hfN.n)}"><input name="hfh" inputmode="numeric" maxlength="3" placeholder="Horas" value="${esc(hfN.h)}">
+        <label><input type="checkbox" name="hfvisto" ${hfN.visto ? 'checked' : ''}> He visto el justificante</label>
+        <button class="hfx-btn" data-a="hf" data-q="anadir">Guardar curso</button><button class="hfx-no" data-a="hf" data-q="cerrar">Cancelar</button></div>`
+      : '<button class="hfx-btn" data-a="hf" data-q="abrir">＋ Añadir curso justificado</button>'}
+  </div></div>`;
 }
+// Títulos que suben los funcionarios: el archivo se borra de la base en cuanto Jefatura lo valida o lo rechaza
+let titN = { n:'', h:'', data:'', tipo:'', nombre:'' }, titAbre = false;
+const titVacio = () => { titN = { n:'', h:'', data:'', tipo:'', nombre:'' }; titAbre = false; };
+const titPendientes = () => Object.entries(dato('titulos') || {}).flatMap(([u, l]) => Object.entries(l || {}).filter(([, t]) => t.estado === 'pend').map(([id, t]) => ({ ...t, u, id }))).sort((x, y) => x.t - y.t);
+const titQuien = u => TODOS().find(a => cuenta(a) === u) || u;
+// Las fotos se reducen antes de guardarlas; los PDF, hasta 1 MB
+function titArchivo(file) {
+  return new Promise((ok, mal) => {
+    const leer = new FileReader();
+    leer.onerror = () => mal('No se ha podido leer el archivo.');
+    if (file.type === 'application/pdf') {
+      if (file.size > 1048576) return mal('El PDF pasa de 1 MB. Hazle una foto al título.');
+      leer.onload = () => ok({ data:leer.result, tipo:'pdf' });
+    } else leer.onload = () => {
+      const img = new Image();
+      img.onerror = () => mal('Ese archivo no es una foto ni un PDF.');
+      img.onload = () => {
+        const k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+        ok({ data:c.toDataURL('image/jpeg', .72), tipo:'img' });
+      };
+      img.src = leer.result;
+    };
+    leer.readAsDataURL(file);
+  });
+}
+const titAviso = texto => confirmar('Título', texto, () => {}, 'Entendido');
+async function titVer(t) {
+  const url = URL.createObjectURL(await (await fetch(t.data)).blob()), h = $('#hoja');
+  h.innerHTML = `<form method="dialog"><p><b>${esc(t.n)}</b></p>${t.tipo === 'pdf' ? `<p><a class="tit-pdf" href="${url}" target="_blank" rel="noopener">Abrir el PDF</a></p>` : `<img class="tit-img" src="${url}" alt="Título">`}<div class="botones"><button class="pri">Cerrar</button></div></form>`;
+  h.onclick = null; h.showModal();
+}
+function titClic(b) {
+  const { q, v, u, anio } = b.dataset;
+  if (q === 'abrir') { titAbre = true; return pintar(); }
+  if (q === 'cerrar') { titVacio(); return pintar(); }
+  const mia = cuenta(miCodigo());
+  if (q === 'retirar') return confirmar('¿Quitarlo?', 'Se borra de tu lista.', () => ponerDato(`titulos/${mia}/${v}`, null).then(pintar, sinPermiso), 'Quitar');
+  if (q === 'enviar') {
+    const n = titN.n.trim(), h = parseInt(titN.h, 10);
+    if (!titN.data || !n || !(h > 0)) return titAviso('Adjunta el título y escribe el nombre del curso y las horas.');
+    document.activeElement.blur();
+    return ponerDato(`titulos/${mia}/t${Date.now()}`, { n, h, anio, t:Date.now(), estado:'pend', tipo:titN.tipo, data:titN.data }).then(() => { titVacio(); pintar(); titAviso('Enviado. Jefatura lo revisará.'); }, sinPermiso);
+  }
+  const t = dato('titulos')?.[u]?.[v];
+  if (!gestor() || !t) return;
+  if (q === 'ver') return titVer(t);
+  const quien = titQuien(u);
+  if (q === 'no') return confirmar('¿Rechazar el título?', `${quien}: ${t.n}. No suma horas y el archivo se borra.`, () => ponerDato(`titulos/${u}/${v}`, { n:t.n, h:t.h, anio:t.anio, t:t.t, estado:'no' }).then(pintar, sinPermiso), 'Rechazar');
+  const h = parseInt($(`#vista [name="titv_${v}"]`).value, 10);
+  if (!(h > 0)) return titAviso('Pon las horas que se suman.');
+  confirmar('¿Validar el título?', `${quien}: ${h} h de «${t.n}» en ${t.anio}. El archivo se borra después.`, async () => {
+    // Primero se guarda el curso; el archivo solo se borra si eso ha ido bien
+    try { await ponerDato(`permisos/${t.anio}/${u}/cursos/${v}`, { n:t.n, h, por:miCodigo(), t:Date.now() }); await ponerDato(`titulos/${u}/${v}`, null); } catch (err) { sinPermiso(err); }
+    pintar();
+  }, 'Validar');
+}
+// Gestión › Horas de formación
+const panelHF = () => { const l = titPendientes();
+  return (l.length ? `<div class="hfx"><div class="hfx-c"><h5>TÍTULOS POR VALIDAR · ${l.length}</h5>${l.map(t => `<div class="tit-pen"><button class="tit-doc" data-a="tit" data-q="ver" data-u="${esc(t.u)}" data-v="${esc(t.id)}"><b>${t.tipo === 'pdf' ? 'PDF' : 'FOTO'}</b><small>Ver</small></button><span><b>${titQuien(t.u)} · ${esc(t.n)}</b><label>Horas <input name="titv_${esc(t.id)}" inputmode="numeric" maxlength="3" value="${+t.h}"> · ${esc(t.anio)}</label></span></div>
+    <div class="tit-bts"><button class="ok" data-a="tit" data-q="si" data-u="${esc(t.u)}" data-v="${esc(t.id)}">✓ Validar</button><button class="ko" data-a="tit" data-q="no" data-u="${esc(t.u)}" data-v="${esc(t.id)}">✕ Rechazar</button></div>`).join('')}</div></div>` : '')
+    + hfTarjeta(personaPermisos(), anioPermisos(), true); };
 
 // Gestión › Permisos: lo rellena la Jefatura para cada persona y año
 let permQuien = null, permAnio = null, permBorrador = null;
@@ -3027,13 +3109,15 @@ $('#vista').onclick = async e => {
   if (a === 'permcomp' && gestor()) { const b = borradorPermiso(); b.r.comp['c' + Date.now()] = { m:$('#vista [name=permmotivo]').value }; b.sucio = true; document.activeElement.blur(); return pintar(); }
   if (a === 'permquita' && gestor()) { const b = borradorPermiso(); delete b.r.comp[t.dataset.id]; b.sucio = true; return pintar(); }
   if (a === 'permguardar' && gestor()) return guardarPermiso();
+  if (a === 'tit') return titClic(e.target.closest('[data-a]'));
   if (a === 'hf' && gestor()) {
     const { q, v } = e.target.closest('[data-a]').dataset, quien = personaPermisos(), ruta = `permisos/${anioPermisos()}/${cuenta(quien)}/cursos/`;
+    if (q === 'abrir' || q === 'cerrar') { hfAbre = q === 'abrir'; if (!hfAbre) hfN = { n:'', h:'', visto:false }; return pintar(); }
     if (q === 'quitar') { const c = fichaPermiso(quien, anioPermisos())?.cursos?.[v]; return confirmar('¿Quitar el curso?', `${quien}: ${c?.n || ''} (${c?.h || 0} h)`, () => ponerDato(ruta + v, null).then(pintar, sinPermiso), 'Quitar'); }
     const n = hfN.n.trim(), h = parseInt(hfN.h, 10);
     if (!n || !(h > 0) || !hfN.visto) return confirmar('Faltan datos', 'Escribe el nombre del curso y las horas, y marca que has visto el justificante.', () => {}, 'Entendido');
     document.activeElement.blur();
-    return ponerDato(ruta + 'c' + Date.now(), { n, h }).then(() => { hfN = { n:'', h:'', visto:false }; pintar(); }, sinPermiso);
+    return ponerDato(ruta + 'c' + Date.now(), { n, h }).then(() => { hfN = { n:'', h:'', visto:false }; hfAbre = false; pintar(); }, sinPermiso);
   }
   if (a === 'mdf' && gestor()) return tocarDias(t.dataset.q, t.dataset.v);
   if (a === 'sughecho') ponerDato(`sugerencias/${t.dataset.id}/hecho`, Date.now());
@@ -3208,3 +3292,5 @@ if ('serviceWorker' in navigator) {
 }
 conectar().catch(err => { console.error(err); $('#modo').textContent = 'Error de conexión'; });
 $('#vista').addEventListener('input', e => { const k = { hfn:'n', hfh:'h', hfvisto:'visto' }[e.target.name]; if (k) hfN[k] = k === 'visto' ? e.target.checked : e.target.value; });
+$('#vista').addEventListener('input', e => { const k = { titn:'n', tith:'h' }[e.target.name]; if (k) titN[k] = e.target.value; });
+$('#vista').addEventListener('change', e => { if (e.target.name !== 'titfile') return; const f = e.target.files[0]; e.target.blur(); if (f) titArchivo(f).then(x => { Object.assign(titN, x, { nombre:f.name }); pintar(); }, titAviso); });
