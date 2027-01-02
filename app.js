@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.78';
+const VERSION = '6.79';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','VANT','APANT','LD','CP','EX','PAT']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -1746,7 +1746,7 @@ function hfTarjeta(a, anio, jefe) {
     : i < toca ? ['lib', '★', 'LIBRE'] : ['no', '–', 'SIN JUST.']).map(([c, i, t]) => `<div class="${c}"><b>${i}</b>${t}</div>`).join('');
   const mios = Object.entries(dato('titulos')?.[cuenta(a)] || {}).filter(([, t]) => t.anio === anio);
   const enviados = jefe ? '' : mios.map(([id, t]) => `<div class="hfx-cur ${t.estado === 'no' ? 'no' : 'pend'}"><i>${t.estado === 'no' ? '✕' : '…'}</i><span>${esc(t.n)}<small>${t.estado === 'no' ? 'RECHAZADO' : 'PENDIENTE DE JEFATURA'}</small></span><strong>${+t.h}<u> h</u></strong><button data-a="tit" data-q="retirar" data-v="${esc(id)}" aria-label="Quitar">✕</button></div>`).join('');
-  const subir = jefe ? '' : titAbre ? `<div class="hfx-form"><label class="hfx-foto"><input type="file" name="titfile" accept="image/*,application/pdf"><b>${titN.data ? '✓ ' + esc(titN.nombre) : '📷 Hacer foto o elegir PDF'}</b><small>Tapa el DNI si aparece en el título</small></label>
+  const subir = jefe ? '' : titAbre ? `<div class="hfx-form"><label class="hfx-foto"><input type="file" name="titfile" accept="image/*,application/pdf"><b>${titN.data ? '✓ ' + esc(titN.nombre) : '📷 Hacer foto o elegir PDF'}</b><small>Que se vean bien todos los datos</small></label>
       <input name="titn" maxlength="120" placeholder="Nombre del curso" value="${esc(titN.n)}"><input name="tith" inputmode="numeric" maxlength="3" placeholder="Horas" value="${esc(titN.h)}">
       <button class="hfx-btn" data-a="tit" data-q="enviar" data-anio="${anio}">Enviar a Jefatura</button><button class="hfx-no" data-a="tit" data-q="cerrar">Cancelar</button></div>`
     : '<button class="hfx-btn" data-a="tit" data-q="abrir">⤒ Subir mi título</button>';
