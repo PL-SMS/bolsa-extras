@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.64';
+const VERSION = '6.65';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','VANT','APANT','LD','CP','EX','PAT']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -1651,10 +1651,12 @@ function diasPermiso(a, anio) {
 // Vacaciones de más: art. 11 del Acuerdo (15, 20, 25 y 30 años). Asuntos propios: DA 14.ª TREBEP, desde el 6.º trienio
 const vacAntiguedad = anios => [15, 20, 25, 30].filter(x => anios >= x).length;
 const apAntiguedad = anios => { const t = Math.floor(anios / 3); return t >= 8 ? t - 5 : t >= 6 ? 2 : 0; };
+// Con años de servicio se calculan; si no se han puesto, valen los días cargados de la hoja de permisos
+const diasAntiguedad = r => +r.anios ? [vacAntiguedad(+r.anios), apAntiguedad(+r.anios)] : [+r.vant || 0, +r.apant || 0];
 // V y AP se apuntan indistintamente: lo que sobra de uno gasta del otro. Los de antigüedad se anotan con su código
 // (V.ANT, AP.ANT); si se cogen más LD, V o AP de los que hay, lo que sobra gasta de la antigüedad que quede
 function saldoPermisos(dias, r, a) {
-  const n = c => dias.filter(d => d.c === c).length, bv = +r.v || 0, ba = +r.ap || 0, anios = +r.anios || 0, av = vacAntiguedad(anios), aa = apAntiguedad(anios);
+  const n = c => dias.filter(d => d.c === c).length, bv = +r.v || 0, ba = +r.ap || 0, [av, aa] = diasAntiguedad(r);
   const comp = Object.keys(r.comp || {}).length;
   const otros = [['HF', 'Horas de Formación', +r.hf || 0, n('HF')], ['CP', 'Compensados', comp, n('CP')], ['EX', 'Exámenes', null, n('EX')]];
   const nv = n('VANT'), na = n('APANT');
@@ -1715,7 +1717,7 @@ function borradorPermiso() {
   // Los años de servicio se proponen con los del año anterior, sumando uno
   if (!permBorrador.sucio) {
     const r = fichaPermiso(personaPermisos(), anioPermisos()), ant = fichaPermiso(personaPermisos(), String(anioPermisos() - 1));
-    permBorrador.r = { v:r?.v ?? 0, ap:r?.ap ?? 0, anios:r?.anios ?? (ant?.anios ? ant.anios + 1 : 0), hf:r?.hf ?? 0, comp:{ ...(r?.comp || {}) } };
+    permBorrador.r = { v:r?.v ?? 0, ap:r?.ap ?? 0, anios:r?.anios ?? (ant?.anios ? ant.anios + 1 : 0), hf:r?.hf ?? 0, comp:{ ...(r?.comp || {}) }, vant:r?.vant ?? ant?.vant ?? 0, apant:r?.apant ?? ant?.apant ?? 0 };
     permBorrador.guardado = !!r;
   }
   return permBorrador;
@@ -1728,7 +1730,7 @@ function panelPermisos() {
   const celda_p = (c, t, campo) => `<div class="pdos"><span>${sigla(c)}<b>${t}</b></span>${paso(campo, r[campo])}</div>`;
   const celda_anios = `<div class="pdos"><span>${sigla('+A')}<b>Años de servicio</b></span><span class="paso"><button data-a="perm" data-c="anios" data-n="-1" aria-label="Uno menos">−</button><input name="permanios" inputmode="numeric" maxlength="2" value="${r.anios}" aria-label="Años de servicio"><button data-a="perm" data-c="anios" data-n="1" aria-label="Uno más">+</button></span></div>`;
   const celda_ant = (c, n, t) => `<div class="pdos">${sigla(c)}<b>${n}</b><small>${t}</small></div>`;
-  const porAnios = `<div class="pant">${celda_ant('VANT', vacAntiguedad(+r.anios || 0), 'Vacaciones')}${celda_ant('APANT', apAntiguedad(+r.anios || 0), 'Asuntos p.')}</div>`;
+  const porAnios = `<div class="pant">${celda_ant('VANT', diasAntiguedad(r)[0], 'Vacaciones')}${celda_ant('APANT', diasAntiguedad(r)[1], 'Asuntos p.')}</div>`;
   const anios = [...new Set(['2026', '2027', anioDePermiso(new Date())])].sort();
   const comp = Object.entries(r.comp);
   return `${quienYAnio(a, anio, anios)}
