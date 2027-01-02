@@ -572,3 +572,24 @@ details.vped>summary{list-style:none;cursor:pointer}details.vped>summary::-webki
 .pm-tipo strong.pm-q{color:var(--tx);border-left:1px solid #ffffff24;padding-left:10px}
 .pm-total.menos b,.pm-tipo strong.menos{color:#ff8a8a}
 @media (max-width:430px){.pm-arriba{gap:8px}.pm-divisa,.pm-divisa svg{width:44px}.pm-total b{font-size:32px}.pm-total small{font-size:10px}.pm-quedan{padding-left:8px}.pm-quien b{font-size:17px}.pm-quien small{letter-spacing:.08em}.pm-tipo>summary,.pm-tipo.solo>div{gap:8px;padding:11px 10px}}
+
+/* Mis permisos: detalle de lo que queda aparte */
+.pm-total small i{display:block;font-style:normal;color:var(--oro);font-size:10px;margin-top:2px;white-space:nowrap}
+/* Vestuario: entrega de oficio */
+.vhojas.v4{grid-template-columns:repeat(4,1fr)}.vhojas.v4 button{font-size:12px;padding-left:2px;padding-right:2px}
+.ofi-cab{display:flex;align-items:center;gap:13px;margin-top:12px;padding:15px;border-radius:20px;border:1px solid var(--oro2);background:linear-gradient(150deg,#22376f,#101b3d 65%);box-shadow:0 12px 30px #0008,inset 0 1px 0 #ffffff1f}
+.ofi-cab img{width:52px}.ofi-cab small,.ofi-rot{display:block;font-size:11px;font-weight:800;letter-spacing:.18em;color:var(--oro)}.ofi-cab b{display:block;font-size:20px}.ofi-cab em{font-style:normal;font-size:12px;color:var(--mu)}
+.ofi-caja{margin-top:11px;border:1px solid var(--linea);border-radius:19px;background:linear-gradient(160deg,#17264f,#0e1934);box-shadow:0 8px 22px #0006;padding:13px}
+.ofi-caja select,.ofi-caja input{width:100%;margin-top:9px}
+.ofi-seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#0a1230;border-radius:14px;padding:4px;margin-top:8px}
+.ofi-seg button{border:0;background:none;color:var(--mu);font-weight:800;font-size:13px;border-radius:11px;padding:9px 4px}.ofi-seg button.on,.ofi-oro{background:linear-gradient(180deg,#f6dc94,var(--oro) 45%,var(--oro2));color:#1d1503}
+.ofi-fila{display:flex;align-items:center;gap:11px;padding:10px 0;border-bottom:1px solid #ffffff12}
+.ofi-fila .vmini{width:54px;height:54px;border-radius:15px;box-shadow:0 0 0 2px var(--oro2),0 6px 14px #0007}.ofi-fila .vmini .vimg{width:50px;height:50px}
+.ofi-fila .vnom{flex:1;min-width:0}.ofi-fila .vnom b{display:block}.ofi-fila .vnom small{color:var(--mu)}
+.ofi-paso{display:flex;align-items:center;gap:8px}.ofi-paso button{width:32px;height:32px;padding:0;border-radius:9px;color:var(--oro);font-weight:800}
+.ofi-caja select.ofi-mas{color:var(--oro);font-weight:800;border:1px dashed #c99b3680;text-align:center}
+.ofi-tot{display:flex;justify-content:space-between;align-items:center;margin-top:13px;padding-top:11px;border-top:2px solid var(--oro2)}
+.ofi-tot span{font-weight:800}.ofi-tot small{display:block;color:var(--mu)}.ofi-tot b{font-size:34px;color:var(--oro);line-height:1}.ofi-tot i{font-style:normal;font-size:14px}
+.ofi-oro{display:block;width:100%;margin-top:12px;padding:14px;border:0;border-radius:15px;font-weight:800;box-shadow:inset 0 1px 0 #fff8,0 8px 20px #c99b3655}.ofi-oro:disabled{opacity:.45;box-shadow:none}
+.vped.ofi-vale{border-color:var(--oro2)}
+.ofi-sello{display:flex;align-items:center;gap:11px;margin-bottom:9px}.ofi-sello img{width:36px}.ofi-sello span{flex:1;min-width:0}.ofi-sello b{display:block;color:var(--oro);letter-spacing:.1em}.ofi-sello small{display:block;color:var(--mu)}.ofi-sello em{font-style:normal;font-weight:800;font-size:18px}

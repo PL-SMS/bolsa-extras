@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.66';
+const VERSION = '6.67';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','VANT','APANT','LD','CP','EX','PAT']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -1676,6 +1676,12 @@ function saldoPermisos(dias, r, a) {
     otros,
     quedan:bv + ba + av + aa - n('V') - n('AP') - nv - na };
 }
+// Lo que queda en total (libres, Horas de Formación y Compensados) y, si hay algo aparte, dónde está
+function restoPermisos(s, a) {
+  const partes = [[esInspector(a) ? 'V/AP' : 'LD', s.quedan], ...s.otros.filter(o => o[2] !== null).map(([c, , t, g]) => [c, t - g])];
+  const total = partes.reduce((n, [, q]) => n + q, 0), hay = partes.filter(([, q]) => q);
+  return { total, detalle:partes.slice(1).some(([, q]) => q) ? hay.map(([c, q]) => `${c} ${q}`).join(' · ') : '' };
+}
 const sigla = c => `<s class="c-${c === '+A' ? 'ant' : c}">${etq(c)}</s>`;
 function tablaSaldo(filas, mio, total) {
   const resta = (t, g) => t === null ? '–' : t - g;
@@ -1704,7 +1710,7 @@ function misPermisos(anio) {
   }
   const hay = permisosDe(a).filter(c => usados[c]), total = hay.reduce((n, c) => n + usados[c].length, 0);
   const quedan = c => s && tiene[c] != null ? tiene[c] - (usados[c] || []).length : null;
-  const totalQuedan = s ? permisosDe(a).reduce((n, c) => n + (quedan(c) || 0), 0) : null;
+  const resto = s ? restoPermisos(s, a) : null;
   const cifra = (n, texto, clase = '') => `<span class="pm-total ${clase} ${n < 0 ? 'menos' : ''}"><b>${n ?? '–'}</b><small>${texto}</small></span>`;
   const hoja = (f, c) => { const d = new Date(f + 'T12:00'), t = o => d.toLocaleDateString('es-ES', o).replace('.', '');
     return `<span class="hoja"><em class="c-${c}">${t({ month:'short' }).slice(0, 3)}</em><b>${d.getDate()}</b><small>${soloPerm.has(c + f) ? 'solo perm.' : f > hoy ? 'previsto' : t({ weekday:'short' })}</small></span>`; };
@@ -1715,7 +1721,7 @@ function misPermisos(anio) {
   };
   return desplegable('perm', 'pm', `<span class="pm-arriba"><span class="pm-divisa">${divisa(a[0] === 'J', a[0] === 'O')}${a === 'J-1' ? distintivo : ''}</span>
       <span class="pm-quien"><small>MIS PERMISOS</small><b>${a} · ${anio}</b></span>
-      ${cifra(total, total === 1 ? 'día cogido' : 'días cogidos')}${s ? cifra(totalQuedan, totalQuedan === 1 ? 'me queda' : 'me quedan', 'pm-quedan') : ''}</span>
+      ${cifra(total, total === 1 ? 'día cogido' : 'días cogidos')}${s ? cifra(resto.total, (resto.total === 1 ? 'me queda' : 'me quedan') + (resto.detalle ? `<i>${resto.detalle}</i>` : ''), 'pm-quedan') : ''}</span>
     <span class="pm-barra">${hay.map(c => `<i class="c-${c}" style="flex:${usados[c].length}"></i>`).join('')}</span>
     <span class="pm-leyenda">${hay.map(c => `<small><i class="c-${c}"></i>${etq(c)} <b>${usados[c].length}</b></small>`).join('')}<small class="ver"></small></span>`,
     `<p class="mu">Los de ${anio} se gastan hasta el 31 de enero de ${Number(anio) + 1}.</p>` + permisosDe(a).map(concepto).join(''));
@@ -1874,7 +1880,7 @@ function plantilla(anio) {
   const max = Math.max(1, ...todos.map(x => x.d.length)), suma_ = c => todos.reduce((n, x) => n + x.por(c).length, 0);
   const corta = f => new Date(f + 'T12:00').toLocaleDateString('es-ES', { day:'numeric', month:'short' });
   const tarjeta = x => desplegable('pl' + x.a, 'persona', `<span class="dv">${divisa(x.a[0] === 'J', x.a[0] === 'O')}${x.a === 'J-1' ? distintivo : ''}</span>
-    <span class="medio"><b>${x.a}</b>${x.s ? `<em>Le quedan ${x.s.quedan}</em>` : ''}<span class="barrita"><span style="width:${x.d.length / max * 100}%">${PERMISOS.map(c => x.por(c).length ? `<i class="c-${c}" style="flex:${x.por(c).length}"></i>` : '').join('')}</span></span>
+    <span class="medio"><b>${x.a}</b>${x.s ? (r => `<em>Le quedan ${r.total}${r.detalle ? ` · ${r.detalle}` : ''}</em>`)(restoPermisos(x.s, x.a)) : ''}<span class="barrita"><span style="width:${x.d.length / max * 100}%">${PERMISOS.map(c => x.por(c).length ? `<i class="c-${c}" style="flex:${x.por(c).length}"></i>` : '').join('')}</span></span>
     <span class="chips">${PERMISOS.map(c => x.por(c).length ? `<small><i class="c-${c}"></i>${etq(c)} <b>${x.por(c).length}</b></small>` : '').join('')}</span></span>
     <span class="num"><b>${x.d.length}</b><small>días</small></span>`,
     `<div class="fechas">${PERMISOS.map(c => x.por(c).length ? `<div>${sigla(c)}<span>${x.por(c).map(d => corta(d.f)).join(' · ')}</span></div>` : '').join('') || '<p class="mu">Ninguno apuntado</p>'}${x.a === 'O-3' && anio === '2026' ? '<p class="mu">Hasta el 18 de mayo, como agente A-18</p>' : ''}</div>`);
@@ -1964,6 +1970,7 @@ const vestTotal = lineas => lineas.reduce((n, l) => n + l.n * l.pts, 0);
 const vestCesta = () => VEST.filter(p => vest.cesta[p[0]]).map(p => ({ p:p[0], nombre:p[1], n:vest.cesta[p[0]].n, talla:vestTalla(p[0], vest.cesta[p[0]].sel), pts:vestPuntos(p) }));
 // Se puede cambiar o borrar hasta que acaba el mes de su ventana
 const vestEstado = p => p.estado || 'pend';
+const vestMarca = p => p.oficio ? 'De oficio' : VEST_PED[vestEstado(p)];
 const VEST_PED = { pend:'Pendiente', si:'Autorizado', no:'Denegado' };
 const vestAbierto = p => vestEstado(p) !== 'si' && Date.now() < new Date(p.anio, p.mes + 1, 1).getTime();
 const vestSolicitudes = () => Object.entries(vestDatos().solicitudes || {}).map(([id, s]) => ({ ...s, id })).sort((a, b) => b.t - a.t);
@@ -1973,6 +1980,35 @@ const vestDetalle = x => `<p class="vtexto"><b>${esc(x.motivo)}:</b> ${esc(x.tex
 
 // ---------- Vestuario: autorizar y descargar (Jefatura) ----------
 const VEST_MES = { 0:'Enero', 4:'Mayo', 9:'Octubre' };
+// Entrega de oficio: la Jefatura carga prendas en la cuenta de cada uno y se descuentan sus puntos
+const ofiNuevo = () => ({ para:'todos', quien:'', items:{}, motivo:'Dotación de oficio' });
+let ofi = ofiNuevo();
+const ofiGente = () => ofi.para === 'todos' ? TODOS() : ofi.quien ? [ofi.quien] : [];
+const ofiLineas = () => VEST.filter(p => ofi.items[p[0]]).map(p => ({ p:p[0], nombre:p[1], n:ofi.items[p[0]], pts:vestPuntos(p) }));
+function ofiPanel() {
+  const l = ofiLineas(), total = vestTotal(l), uds = vestUds(l), gente = ofiGente(), w = vestVentana();
+  const hechas = Object.values(vestTodos().filter(p => p.oficio).reduce((m, p) => ((m[p.oficio] ||= []).push(p), m), {})).sort((a, b) => b[0].t - a[0].t);
+  return `<div class="ofi-cab"><img src="escudo.png" alt=""><span><small>JEFATURA</small><b>Entrega de oficio</b><em>Pedido de ${w.nombre.toLowerCase()} ${w.anio}</em></span></div>
+    <div class="ofi-caja"><small class="ofi-rot">PARA</small><div class="ofi-seg">${[['todos', 'Toda la plantilla'], ['uno', 'Un agente']].map(([k, n]) => `<button data-a="vest" data-q="ofpara" data-v="${k}" class="${ofi.para === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+      ${ofi.para === 'uno' ? `<select name="ofiquien" aria-label="Agente"><option value="">Elige…</option>${TODOS().map(a => `<option ${a === ofi.quien ? 'selected' : ''}>${a}</option>`).join('')}</select>` : ''}</div>
+    <div class="ofi-caja"><small class="ofi-rot">PRENDAS</small>
+      ${l.map(x => `<div class="ofi-fila"><span class="vmini">${vestFoto(x.p)}</span><span class="vnom"><b>${esc(x.nombre)}</b><small>${x.pts} pts</small></span>
+        <span class="ofi-paso"><button data-a="vest" data-q="ofmenos" data-v="${x.p}" aria-label="Uno menos">−</button><b>${x.n}</b><button data-a="vest" data-q="ofmas" data-v="${x.p}" aria-label="Uno más">+</button></span></div>`).join('')}
+      <select name="ofiprenda" class="ofi-mas" aria-label="Añadir prenda"><option value="">＋ Añadir prenda</option>${VEST.filter(p => !ofi.items[p[0]]).map(p => `<option value="${p[0]}">${p[1]} · ${vestPuntos(p)} pts</option>`).join('')}</select>
+      <input name="ofimotivo" maxlength="80" value="${esc(ofi.motivo)}" aria-label="Motivo">
+      <div class="ofi-tot"><span>A cada uno<small>${uds} ${uds === 1 ? 'prenda' : 'prendas'}</small></span><b>${total}<i> pts</i></b></div>
+      <button class="ofi-oro" data-a="vest" data-q="ofdar" ${l.length && gente.length ? '' : 'disabled'}>${ofi.para === 'todos' ? 'Añadir a sus cuentas' : 'Añadir a su cuenta'}</button></div>
+    ${hechas.length ? `<h4 class="vsec">ENTREGAS HECHAS</h4>${hechas.map(g => `<div class="vped"><div class="vcab"><b>${esc(g[0].motivo || 'De oficio')}</b><em>${vestTotal(g[0].lineas)} pts</em></div>
+      <small>${g.length === 1 ? esc(g[0].quien) : g.length + ' usuarios'} · ${new Date(g[0].t).toLocaleDateString('es-ES', { day:'numeric', month:'short', year:'numeric' })} · ${g[0].lineas.map(x => `${x.n} × ${esc(x.nombre)}`).join(' · ')}</small>
+      <div class="vacc"><button data-a="vest" data-q="ofanular" data-v="${g[0].oficio}">Anular entrega</button></div></div>`).join('')}` : ''}`;
+}
+// Lo que ve cada uno de lo que se le ha dado de oficio: puede marcar su talla hasta que cierra la ventana
+function ofiPedido(p) {
+  const abierta = Date.now() < new Date(p.anio, p.mes + 1, 1).getTime();
+  return `<div class="vped ofi-vale"><div class="ofi-sello"><img src="escudo.png" alt=""><span><b>DE OFICIO</b><small>${esc(p.motivo || '')} · ${p.ventana} ${p.anio}</small></span><em>−${vestTotal(p.lineas || [])}</em></div>
+    ${(p.lineas || []).map((l, i) => `<div class="vlinea"><span class="vmini">${vestFoto(l.p)}</span><span class="vnom"><b>${esc(l.nombre)}</b><small>${l.n} ud.${l.talla ? ' · ' + esc(l.talla) : vestGrupos(l.p).length ? ' · falta la talla' : ''}</small></span></div>${
+      abierta ? vestGrupos(l.p).map(g => `<small class="vrotulo">${VEST_TALLAS[g][0]}</small><div class="vtallas">${VEST_TALLAS[g][1].map(o => `<button data-a="vest" data-q="ofitalla" data-v="${p.id}|${i}|${g}|${o}" class="${l.sel?.[g] === o ? 'on' : ''}">${o}</button>`).join('')}</div>`).join('') : ''}`).join('')}</div>`;
+}
 let vg = { hoja:'pedidos', quien:'', anio:'' };
 const vestQuien = p => p.quien || SOPORTE;
 const vestTodos = () => Object.entries(vestDatos().pedidos || {}).map(([id, p]) => ({ ...p, id, lineas:p.lineas || [] })).sort((a, b) => b.t - a.t);
@@ -1983,18 +2019,19 @@ const vestBotones = k => `<div class="vdoc"><button class="pri" data-a="vest" da
 const vestLineas = (p, quitar) => p.lineas.map((l, i) => `<div class="vlinea vit"><span class="vmini">${vestFoto(l.p)}</span><span class="vnom"><b>${esc(l.nombre)}</b><small>${l.talla ? `${esc(l.talla)} · ` : ''}${l.n} ud.</small></span><em>${l.n * l.pts} pts</em>${quitar ? `<button class="vx" data-a="vest" data-q="vgquitar" data-v="${p.id}|${i}" aria-label="Quitar ${esc(l.nombre)}">✕</button>` : ''}</div>`).join('');
 const vestQuitadas = p => (p.quitadas || []).map(l => `<p class="vtexto vq">✕ ${l.n} × ${esc(l.nombre)}${l.talla ? ` (${esc(l.talla)})` : ''}: ${esc(l.motivo)}</p>`).join('');
 const vestGastado = (a, anio, mes) => vestTodos().filter(p => vestQuien(p) === a && String(p.anio) === String(anio) && vestEstado(p) !== 'no' && (mes === undefined || p.mes === mes)).reduce((n, p) => n + vestTotal(p.lineas), 0);
-const vestPlegado = (p, html) => desplegable('vg-' + p.id, 'vped', `<span class="vcab"><span><b>${esc(vestQuien(p))}</b><small class="vrotulo">${vestUds(p.lineas)} ${vestUds(p.lineas) === 1 ? 'prenda' : 'prendas'} · ${vestTotal(p.lineas)} pts</small></span><span class="vest-${vestEstado(p)}">${VEST_PED[vestEstado(p)]}</span></span>`, html);
-const vestResuelto = p => `${vestLineas(p)}${vestQuitadas(p)}${p.resp ? `<p class="vtexto"><b>Jefatura:</b> ${esc(p.resp)}</p>` : ''}${vestEstado(p) === 'no' ? '' : vestBotones('pedido|' + p.id)}${vestEstado(p) !== 'pend' ? `<button class="vsec2" data-a="vest" data-q="vgundo" data-v="${p.id}">Volver a pendiente</button>` : ''}`;
+const vestPlegado = (p, html) => desplegable('vg-' + p.id, 'vped', `<span class="vcab"><span><b>${esc(vestQuien(p))}</b><small class="vrotulo">${vestUds(p.lineas)} ${vestUds(p.lineas) === 1 ? 'prenda' : 'prendas'} · ${vestTotal(p.lineas)} pts</small></span><span class="vest-${vestEstado(p)}">${vestMarca(p)}</span></span>`, html);
+const vestResuelto = p => `${vestLineas(p)}${vestQuitadas(p)}${p.resp ? `<p class="vtexto"><b>Jefatura:</b> ${esc(p.resp)}</p>` : ''}${vestEstado(p) === 'no' ? '' : vestBotones('pedido|' + p.id)}${vestEstado(p) !== 'pend' && !p.oficio ? `<button class="vsec2" data-a="vest" data-q="vgundo" data-v="${p.id}">Volver a pendiente</button>` : ''}`;
 const vestImagenes = () => { if (!$('#prendascss')) document.head.insertAdjacentHTML('beforeend', '<link id="prendascss" rel="stylesheet" href="prendas.css">'); };
 function panelVestuario() {
   vestImagenes();
   const w = vestVentana(), hoy = new Date(), abierta = hoy.getFullYear() === w.anio && hoy.getMonth() === w.mes, todos = vestTodos(), anio = vestAnio();
-  const hojas = `<div class="vhojas v3">${[['pedidos', 'Pedidos'], ['historial', 'Historial'], ['anio', 'Año ' + anio]].map(([k, n]) => `<button data-a="vest" data-q="vghoja" data-v="${k}" class="${vg.hoja === k ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+  const hojas = `<div class="vhojas v3 v4">${[['pedidos', 'Pedidos'], ['historial', 'Historial'], ['anio', 'Año ' + anio], ['oficio', 'De oficio']].map(([k, n]) => `<button data-a="vest" data-q="vghoja" data-v="${k}" class="${vg.hoja === k ? 'on' : ''}">${n}</button>`).join('')}</div>`;
   const cifras = l => `<div class="vcifras">${l.map(([n, t]) => `<div><b>${n}</b><small>${t}</small></div>`).join('')}</div>`;
   const resp = id => `<input name="vestresp" data-id="${id}" maxlength="150" placeholder="Respuesta (opcional)" aria-label="Respuesta">`;
   const selAnio = `<select name="vganio" aria-label="Año">${vestAnios().map(a => `<option ${a === anio ? 'selected' : ''}>${a}</option>`).join('')}</select>`;
   let html = '';
-  if (vg.hoja === 'pedidos') {
+  if (vg.hoja === 'oficio') html = ofiPanel();
+  else if (vg.hoja === 'pedidos') {
     const ven = todos.filter(p => p.anio === w.anio && p.mes === w.mes), pend = todos.filter(p => vestEstado(p) === 'pend'), sol = vestSolicitudes().filter(x => x.estado === 'pend'), hechos = ven.filter(p => vestEstado(p) !== 'pend');
     html = `<div class="vventanas">${VEST_VENTANAS.map(([m, n]) => `<div class="${m === w.mes ? 'on' : ''}"><b>${n}</b><small>${m === w.mes ? (abierta ? 'abierta' : 'próxima') : '&nbsp;'}</small></div>`).join('')}</div>
       ${cifras([[ven.length, 'pedidos'], [pend.length, 'por autorizar'], [ven.filter(p => vestEstado(p) !== 'no').reduce((n, p) => n + vestTotal(p.lineas), 0), 'puntos']])}
@@ -2101,7 +2138,7 @@ function vistaVestuario() {
     vestGrupos(l.p).map(g => `<small class="vrotulo">${VEST_TALLAS[g][0]}</small>${vestChips(l.p, g, vest.cesta[l.p].sel[g])}`).join('')}</div>`;
   const faltan = cesta.filter(l => vestFalta(l.p)).map(l => l.nombre);
   const guardadas = Object.keys(VEST_TALLAS).filter(vestMia).map(g => `${VEST_TALLAS[g][0]}: ${esc(vestMia(g))}`).join(' · ');
-  const pedido = p => `<div class="vped"><div class="vcab"><b>${p.ventana} ${p.anio}</b><span class="vest-${vestEstado(p)}">${VEST_PED[vestEstado(p)]}</span><em>${vestTotal(p.lineas || [])} pts</em></div>
+  const pedido = p => p.oficio ? ofiPedido(p) : `<div class="vped"><div class="vcab"><b>${p.ventana} ${p.anio}</b><span class="vest-${vestEstado(p)}">${VEST_PED[vestEstado(p)]}</span><em>${vestTotal(p.lineas || [])} pts</em></div>
     <small>${(p.lineas || []).map(l => `${l.n} × ${esc(l.nombre)}${l.talla ? ` (${esc(l.talla)})` : ''}`).join(' · ')}</small>
     ${vestAbierto(p) ? `<div class="vacc"><button data-a="vest" data-q="cambiar" data-v="${p.id}">Modificar</button><button data-a="vest" data-q="borrar" data-v="${p.id}">Borrar</button></div>` : vestEstado(p) === 'si' ? '<small>Autorizado: ya no se puede cambiar</small>' : '<small>Ventana cerrada</small>'}${p.quitadas?.length ? `<p class="vtexto"><b>Jefatura ha quitado:</b></p>${vestQuitadas(p)}` : ''}${p.resp ? `<p class="vtexto"><b>Jefatura:</b> ${esc(p.resp)}</p>` : ''}${vestEstado(p) === 'no' ? '' : vestBotones('pedido|' + p.id)}</div>`;
   return `<div class="vest">${VEST_PRUEBA}${vestHojas()}
@@ -2152,6 +2189,44 @@ async function tocarVestuario(q, v) {
     return document.querySelectorAll('#hoja [data-f]').forEach(b => b.onclick = () => { $('#hoja').close(); saca(b.dataset.f); });
   }
   else if (q === 'vghoja') vg.hoja = v;
+  else if (q === 'ofpara') ofi.para = v;
+  else if (q === 'ofmas' && ofi.items[v]) ofi.items[v] = Math.min(20, ofi.items[v] + 1);
+  else if (q === 'ofmenos' && ofi.items[v] && --ofi.items[v] < 1) delete ofi.items[v];
+  else if (q === 'ofdar' && yo === 'INSPECTOR') {
+    const l = ofiLineas(), gente = ofiGente(), w = vestVentana(), total = vestTotal(l), motivo = ofi.motivo.trim() || 'Dotación de oficio';
+    if (!l.length || !gente.length) return;
+    const justos = gente.filter(a => VEST_PUNTOS - vestGastado(a, w.anio) < total);
+    return confirmar(`¿Añadir ${vestUds(l)} ${vestUds(l) === 1 ? 'prenda' : 'prendas'} a ${gente.length === 1 ? gente[0] : gente.length + ' usuarios'}?`, `Se descuentan ${total} puntos a cada uno.${justos.length ? ` Se quedan en negativo: ${justos.join(', ')}.` : ''}`, async () => {
+      const t = Date.now();
+      try {
+        for (const a of gente) {
+          const mias = a === SOPORTE ? vestDatos().tallas : a === 'J-2' ? vestDatos()['tallas-j2'] : null;
+          const lineas = l.map(x => { const sel = Object.fromEntries(vestGrupos(x.p).filter(g => mias?.[g]).map(g => [g, mias[g]])); return { ...x, sel, talla:vestTalla(x.p, sel) }; });
+          await ponerDato(`vestuario/pedidos/o${t}-${cuenta(a)}`, { t, oficio:t, quien:a, anio:w.anio, mes:w.mes, ventana:w.nombre, estado:'si', motivo, lineas });
+        }
+        ofi = ofiNuevo();
+      } catch (err) { vestError(err); }
+      pintar();
+    }, 'Añadir');
+  }
+  else if (q === 'ofanular' && yo === 'INSPECTOR') {
+    const l = vestTodos().filter(p => String(p.oficio) === v);
+    if (l.length) return confirmar('¿Anular la entrega?', `Se quita a ${l.length === 1 ? l[0].quien : l.length + ' usuarios'} y recuperan los puntos.`, async () => {
+      try { for (const p of l) await ponerDato('vestuario/pedidos/' + p.id, null); } catch (err) { vestError(err); }
+      pintar();
+    }, 'Anular', 'mal');
+  }
+  else if (q === 'ofitalla') {
+    const [idp, i, g, o] = v.split('|'), p = vestPedidos().find(x => x.id === idp), linea = p?.lineas[i];
+    if (linea) {
+      // La talla vale también para las demás prendas del mismo tipo que aún no la tengan
+      const { id, ...resto } = p, pon = (x, k) => { if (k !== +i && (!vestGrupos(x.p).includes(g) || x.sel?.[g])) return x; const sel = { ...x.sel, [g]:o }; return { ...x, sel, talla:vestTalla(x.p, sel) }; };
+      try {
+        await ponerDato('vestuario/pedidos/' + id, { ...resto, lineas:p.lineas.map(pon) });
+        if (!vestMia(g)) await ponerDato(`vestuario/${vestTallas()}/` + g, o);
+      } catch (err) { vestError(err); }
+    }
+  }
   else if (q === 'vgver') { vg.hoja = 'historial'; vg.quien = v; }
   else if (['vgsi', 'vgno', 'vgundo', 'vgquitar'].includes(q) && yo === 'INSPECTOR') {
     const [idp, n] = v.split('|'), lee = () => vestTodos().find(p => p.id === idp), pon = async cambio => {
@@ -2880,7 +2955,7 @@ $('#vista').addEventListener('input', e => { if (e.target.name === 'vesttexto') 
 $('#vista').addEventListener('change', e => { if (e.target.name === 'vgquien' || e.target.name === 'vganio') { vg[e.target.name.slice(2)] = e.target.value; e.target.blur(); return pintar(); } if (e.target.name === 'vesttexto' || e.target.name === 'vestprenda') {
   if (e.target.name === 'vestprenda') { vest.sol.p = e.target.value; vest.sol.sel = Object.fromEntries(vestGrupos(vest.sol.p).map(g => [g, vestMia(g)])); e.target.blur(); pintar(); }
   else if (vest.sol.texto.trim() && $('#vestfalta')?.textContent === 'Explica el motivo.') $('#vestfalta').textContent = '';
-  return; } if (e.target.name === 'vestpts' && vestVe()) { const n = Math.max(0, Math.min(2000, parseInt(e.target.value, 10) || 0)); e.target.blur(); ponerDato('vestuario/puntos/' + e.target.dataset.id, n).catch(vestError); return; } if (e.target.name === 'permanios' && gestor()) { const b = borradorPermiso(); b.r.anios = Math.max(0, Math.min(60, parseInt(e.target.value, 10) || 0)); b.sucio = true; e.target.blur(); return void setTimeout(pintar, 250); } if (e.target.name === 'mdfanio') { mdf.anio = e.target.value; mdf.mes = mesInicial(mdf.anio); mdf.fecha = ''; e.target.blur(); return pintar(); } if (e.target.name === 'permquien' || e.target.name === 'permanio') { if (e.target.name === 'permquien') permQuien = e.target.value; else permAnio = e.target.value; permBorrador = null; e.target.blur(); return pintar(); } if (e.target.name === 'vera') { verA = e.target.value; e.target.blur(); return pintar(); } if (e.target.name === 'anio') { anioSel = e.target.value; e.target.blur(); pintar(); } });
+  return; } if (e.target.name === 'ofiprenda') { if (e.target.value) ofi.items[e.target.value] = 1; e.target.blur(); return pintar(); } if (e.target.name === 'ofiquien') { ofi.quien = e.target.value; e.target.blur(); return pintar(); } if (e.target.name === 'ofimotivo') { ofi.motivo = e.target.value; return; } if (e.target.name === 'vestpts' && vestVe()) { const n = Math.max(0, Math.min(2000, parseInt(e.target.value, 10) || 0)); e.target.blur(); ponerDato('vestuario/puntos/' + e.target.dataset.id, n).catch(vestError); return; } if (e.target.name === 'permanios' && gestor()) { const b = borradorPermiso(); b.r.anios = Math.max(0, Math.min(60, parseInt(e.target.value, 10) || 0)); b.sucio = true; e.target.blur(); return void setTimeout(pintar, 250); } if (e.target.name === 'mdfanio') { mdf.anio = e.target.value; mdf.mes = mesInicial(mdf.anio); mdf.fecha = ''; e.target.blur(); return pintar(); } if (e.target.name === 'permquien' || e.target.name === 'permanio') { if (e.target.name === 'permquien') permQuien = e.target.value; else permAnio = e.target.value; permBorrador = null; e.target.blur(); return pintar(); } if (e.target.name === 'vera') { verA = e.target.value; e.target.blur(); return pintar(); } if (e.target.name === 'anio') { anioSel = e.target.value; e.target.blur(); pintar(); } });
 $('#vista').addEventListener('change', e => {
   const n = e.target.name, v = e.target.value;
   if (n === 'mesrev') mesRevision = v; else if (n === 'qmes') mesQuitar = v; else if (n === 'qquien') quienQuitar = v; else return;
