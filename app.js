@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.71';
+const VERSION = '6.73';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','VANT','APANT','LD','CP','EX','PAT']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -1910,16 +1910,18 @@ const VEST_CATS = ['Todo', 'Diario', 'Abrigo y lluvia', 'Calzado', 'Fundas', 'Co
 const VEST = [
   ['polomc', 'Polo manga corta', 'Diario', 'polo', 45], ['poloml', 'Polo manga larga', 'Diario', 'polo', 55],
   ['pantv', 'Pantalón táctico (verano)', 'Diario', 'pant', 40], ['panti', 'Pantalón de invierno', 'Diario', 'pant', 70],
-  ['camisa', 'Camisa manga larga', 'Diario', 'polo', 0], ['inter', 'Camiseta interior', 'Diario', 'polo', 0],
+  ['polar', 'Forro polar', 'Diario', 'jer', 125], ['inter', 'Camiseta interior', 'Diario', 'polo', 0],
+  ['divisas', 'Divisas (hombreras)', 'Diario', 'div', 0], ['parche', 'Parche de pecho (escudo)', 'Diario', 'esc', 0],
+  ['distintivo', 'Distintivo de jefatura', 'Diario', 'dis', 0],
   ['gorra', 'Gorra copy', 'Diario', 'gor', 40], ['boina', 'Boina (noche)', 'Diario', 'boi', 0],
-  ['soft', 'Cazadora softshell', 'Abrigo y lluvia', 'caz', 100], ['polar', 'Polar', 'Abrigo y lluvia', 'jer', 125],
+  ['soft', 'Cazadora softshell', 'Abrigo y lluvia', 'caz', 100],
   ['anorak', 'Anorak', 'Abrigo y lluvia', 'ano', 355], ['jersey', 'Jersey cuello cisne', 'Abrigo y lluvia', 'jer', 25],
   ['agua', 'Traje de agua', 'Abrigo y lluvia', 'llu', 230], ['braga', 'Braga de cuello', 'Abrigo y lluvia', 'cue', 5],
   ['botas', 'Botas', 'Calzado', 'bot', 115], ['zapatos', 'Zapatos', 'Calzado', 'zap', 0],
   ['botasagua', 'Botas de agua', 'Calzado', 'bot', 0], ['calcet', 'Calcetines', 'Calzado', 'cal', 5],
   ['cint', 'Cinturón', 'Complementos', 'cin', 35], ['chaleco', 'Chaleco reflectante', 'Complementos', 'cha', 40],
   ['guantes', 'Guantes anticorte', 'Complementos', 'gua', 20], ['funda', 'Funda de gorra', 'Complementos', 'gor', 0],
-  ['silbato', 'Silbato', 'Complementos', 'sil', 0],
+  ['silbato', 'Silbato', 'Complementos', 'sil', 0], ['cartera', 'Cartera policial porta placa', 'Complementos', 'car', 0],
   ['fpist', 'Funda pistola Walther P99', 'Fundas', 'fun', 100], ['fcarg', 'Portacargador', 'Fundas', 'fun', 25],
   ['grill', 'Funda de grilletes', 'Fundas', 'fun', 40], ['fwalk', 'Funda de walkie', 'Fundas', 'fun', 15],
   ['flint', 'Funda de linterna', 'Fundas', 'fun', 10], ['fspray', 'Funda de spray', 'Fundas', 'fun', 5],
@@ -1931,8 +1933,9 @@ const VEST_ALFA = ['XS','S','M','L','XL','XXL','3XL','4XL'], VEST_NUM = (a, b, p
 const VEST_TALLAS = {
   mc:['Polo manga corta', VEST_ALFA, ['polomc']],
   ml:['Polo manga larga', VEST_ALFA, ['poloml']],
-  sup:['Camisa, camiseta interior y jersey', VEST_ALFA, ['camisa','inter','jersey']],
-  abr:['Cazadora, polar, anorak y traje de agua', VEST_ALFA, ['soft','polar','anorak','agua']],
+  fp:['Forro polar', VEST_ALFA, ['polar']],
+  sup:['Camiseta interior y jersey', VEST_ALFA, ['inter','jersey']],
+  abr:['Cazadora, anorak y traje de agua', VEST_ALFA, ['soft','anorak','agua']],
   pant:['Pantalón', VEST_NUM(36, 58, 2), ['pantv','panti']],
   calz:['Calzado', VEST_NUM(36, 48), ['botas','zapatos','botasagua']],
   calc:['Calcetines', ['35-38','39-42','43-46','47-50'], ['calcet']],
@@ -1944,16 +1947,23 @@ const VEST_TALLAS = {
   modelo:['Modelo de funda', ['Safariland','Radar'], ['fpist']],
   mano:['Mano', ['Diestro','Zurdo'], ['fpist']],
 };
-const vestGrupos = id => Object.keys(VEST_TALLAS).filter(g => VEST_TALLAS[g][2].includes(id));
+// Gorra copy y divisas salen según el rango de quien las pide; puntos y tallas son los de la prenda base
+const VEST_RANGO = { gorra:{ of:'Gorra copy Oficial', in:'Gorra copy Inspector' }, divisas:{ of:'Divisas Oficial (hombreras)', in:'Divisas Inspector (hombreras)' } };
+const vestBase = id => id.replace(/-(of|in)$/, '');
+const vestRango = codigo => codigo?.[0] === 'J' ? 'in' : codigo?.[0] === 'O' ? 'of' : '';
+const vestPara = (p, codigo) => { const id = vestBase(p[0]), r = vestRango(codigo), nombre = VEST_RANGO[id]?.[r]; return nombre ? [id + '-' + r, nombre, ...p.slice(2)] : p; };
+// El distintivo de jefatura solo lo piden J-1 y J-2
+const vestCatalogo = (codigo = miCodigo()) => VEST.filter(p => p[0] !== 'distintivo' || codigo?.[0] === 'J').map(p => vestPara(p, codigo));
+const vestGrupos = id => Object.keys(VEST_TALLAS).filter(g => VEST_TALLAS[g][2].includes(vestBase(id)));
 // Polos y abrigo tenían antes una sola talla común (sup): vale hasta que se marque la suya
 // '-' = desmarcada a propósito: así no vuelve a salir la común
-const VEST_HEREDA = ['mc','ml','abr'];
+const VEST_HEREDA = ['mc','ml','abr','fp'];
 const vestTallaDe = (t, g) => { const v = t?.[g] || (VEST_HEREDA.includes(g) && t?.sup) || ''; return v === '-' ? '' : v; };
 const vestMia = g => vestTallaDe(vestDatos()[vestTallas()], g);
 const vestQuitaTalla = g => ponerDato(`vestuario/${vestTallas()}/` + g, VEST_HEREDA.includes(g) ? '-' : null);
 // Ficha «Mis tallas»: cada recuadro es [clave, foto, nombre, grupos de talla]
 const VEST_FICHA = [
-  ['Uniforme', [['mc','polomc','Polo m. corta',['mc']], ['ml','poloml','Polo m. larga',['ml']], ['sup','camisa','Camisa y jersey',['sup']], ['pant','pantv','Pantalón',['pant']], ['abr','soft','Abrigo y agua',['abr']], ['chal','chaleco','Chaleco',['chal']]]],
+  ['Uniforme', [['mc','polomc','Polo m. corta',['mc']], ['ml','poloml','Polo m. larga',['ml']], ['fp','polar','Forro polar',['fp']], ['pant','pantv','Pantalón',['pant']], ['abr','soft','Abrigo y agua',['abr']], ['chal','chaleco','Chaleco',['chal']], ['sup','jersey','Camiseta y jersey',['sup']]]],
   ['Calzado y cabeza', [['calz','botas','Calzado',['calz']], ['calc','calcet','Calcetines',['calc']], ['cab','boina','Gorra y boina',['cab']], ['copy','gorra','Gorra copy',['copy']]]],
   ['Equipo', [['gua','guantes','Guantes',['gua']], ['cin','cint','Cinturón',['cin']], ['funda','fpist','Funda pistola',['modelo','mano']]]],
 ];
@@ -1964,7 +1974,7 @@ function vestFicha() {
     <button class="mt-sin${grupos.some(vestMia) ? '' : ' on'}" data-a="vest" data-q="sintalla" data-v="${grupos.join('|')}">Sin talla</button></div>`;
   const recuadro = t => { const [k, foto, nombre, grupos] = t, val = vestMia(grupos[0]), abierto = vest.talla === k;
     const pie = k === 'funda' && vestMia('mano') ? `Funda · ${vestMia('mano').toLowerCase()}` : nombre;
-    return `<button class="mt-t${abierto ? ' on' : ''}${val ? '' : ' vacio'}" data-a="vest" data-q="ficha" data-v="${k}" aria-expanded="${abierto}"><span class="mt-f">${vestFoto(foto)}</span><b class="${val.length > 5 ? 'txt' : ''}">${esc(val) || '—'}</b><small>${esc(pie)}</small></button>${abierto ? panel(t) : ''}`; };
+    return `<button class="mt-t${abierto ? ' on' : ''}${val ? '' : ' vacio'}" data-a="vest" data-q="ficha" data-v="${k}" aria-expanded="${abierto}"><span class="mt-f">${vestFoto(vestPara([foto], miCodigo())[0])}</span><b class="${val.length > 5 ? 'txt' : ''}">${esc(val) || '—'}</b><small>${esc(pie)}</small></button>${abierto ? panel(t) : ''}`; };
   return `<div class="mt"><button class="mt-h" data-a="vest" data-q="mias" aria-expanded="${vest.mias}"><span class="mt-dv">${divisaDe(yo)}</span><span class="mt-tit"><em>${miCodigo()} · FICHA DE VESTUARIO</em><b>Mis tallas</b></span><span class="mt-n">${puestas}/${todas.length}${puestas === todas.length ? ' ✓' : ''}</span><i class="mt-v">${vest.mias ? '▲' : '▼'}</i></button>
     <div class="mt-bar"><i style="width:${puestas / todas.length * 100}%"></i></div>
     ${vest.mias ? `${VEST_FICHA.map(([titulo, l]) => `<h5>${titulo}</h5><div class="mt-g">${l.map(recuadro).join('')}</div>`).join('')}
@@ -1974,8 +1984,9 @@ const vestTalla = (id, sel = {}) => vestGrupos(id).map(g => sel[g]).filter(Boole
 const vestFalta = id => vestGrupos(id).some(g => !vest.cesta[id]?.sel[g]);
 const vestChips = (id, g, on) => `<div class="vtallas">${VEST_TALLAS[g][1].map(o => `<button data-a="vest" data-q="talla" data-v="${id}|${g}|${o}" class="${on === o ? 'on' : ''}">${o}</button>`).join('')}</div>`;
 // Cada prenda es un recuadro de la imagen de prendas.css (6 × 6), que solo se carga al abrir Vestuario
-const VEST_FOTO = { polomc:0,poloml:1,pantv:2,panti:2,camisa:3,inter:4,gorra:5,boina:6,soft:7,polar:8,anorak:9,jersey:10,agua:11,braga:12,botas:13,zapatos:14,botasagua:15,calcet:16,cint:17,chaleco:18,guantes:19,funda:20,silbato:21,fpist:22,fcarg:23,grill:24,fwalk:25,flint:26,fspray:27,fdef:28,fguan:29,plato:30,corbata:31,pasa:32,chalbal:33 };
-const vestFoto = id => `<i class="vimg" role="img" style="background-position:${VEST_FOTO[id] % 6 * 20}% ${Math.floor(VEST_FOTO[id] / 6) * 20}%"></i>`;
+const VEST_FOTO = { pantv:2,panti:2,camisa:3,inter:4,gorra:5,boina:6,soft:7,polar:8,anorak:9,jersey:10,agua:11,braga:12,botas:13,zapatos:14,botasagua:15,calcet:16,chaleco:18,guantes:19,funda:20,silbato:21,fpist:22,fcarg:23,grill:24,fwalk:25,flint:26,fspray:27,fdef:28,fguan:29,plato:30,corbata:31,pasa:32,chalbal:33 };
+// Las que no están en la imagen común llevan la suya propia (.v-…) en prendas.css
+const vestFoto = id => VEST_FOTO[id] == null ? `<i class="vimg v-${id}" role="img"></i>` : `<i class="vimg" role="img" style="background-position:${VEST_FOTO[id] % 6 * 20}% ${Math.floor(VEST_FOTO[id] / 6) * 20}%"></i>`;
 // Solo se pide por solicitud extraordinaria, sin puntos
 const VEST_EXTRA = [['chalbal', 'Chaleco antibalas con funda', '', '', 0]];
 const VEST_MOTIVOS = ['Rotura o deterioro', 'Necesidad del servicio', 'Sin puntos', 'Otro'];
@@ -1986,7 +1997,7 @@ const vestVe = () => yo === SOPORTE || yo === 'INSPECTOR';
 const vestTallas = () => yo === SOPORTE ? 'tallas' : 'tallas-j2';
 const VEST_PRUEBA = '<div class="vprueba"><b>EN PRUEBAS</b><span>Esta pestaña solo la ven J-2 y A-24. No es oficial: lo que se pida aquí no se tramita.</span></div>';
 const vestDatos = () => dato('vestuario') || {};
-const vestPuntos = p => vestDatos().puntos?.[p[0]] ?? p[4];
+const vestPuntos = p => vestDatos().puntos?.[vestBase(p[0])] ?? p[4];
 // La ventana abierta o, si no hay ninguna, la siguiente
 function vestVentana(d = new Date()) {
   const v = VEST_VENTANAS.find(([m]) => m >= d.getMonth());
@@ -1994,7 +2005,7 @@ function vestVentana(d = new Date()) {
 }
 const vestPedidos = () => Object.entries(vestDatos().pedidos || {}).map(([id, p]) => ({ ...p, id })).filter(p => (p.quien || SOPORTE) === miCodigo()).sort((a, b) => b.t - a.t);
 const vestTotal = lineas => lineas.reduce((n, l) => n + l.n * l.pts, 0);
-const vestCesta = () => VEST.filter(p => vest.cesta[p[0]]).map(p => ({ p:p[0], nombre:p[1], n:vest.cesta[p[0]].n, talla:vestTalla(p[0], vest.cesta[p[0]].sel), pts:vestPuntos(p) }));
+const vestCesta = () => vestCatalogo().filter(p => vest.cesta[p[0]]).map(p => ({ p:p[0], nombre:p[1], n:vest.cesta[p[0]].n, talla:vestTalla(p[0], vest.cesta[p[0]].sel), pts:vestPuntos(p) }));
 // Se puede cambiar o borrar hasta que acaba el mes de su ventana
 const vestEstado = p => p.estado || 'pend';
 const vestMarca = p => p.oficio ? 'De oficio' : VEST_PED[vestEstado(p)];
@@ -2011,7 +2022,7 @@ const VEST_MES = { 0:'Enero', 4:'Mayo', 9:'Octubre' };
 const ofiNuevo = () => ({ para:'todos', quien:'', items:{}, motivo:'Dotación de oficio' });
 let ofi = ofiNuevo();
 const ofiGente = () => ofi.para === 'todos' ? TODOS() : ofi.quien ? [ofi.quien] : [];
-const ofiLineas = () => VEST.filter(p => ofi.items[p[0]]).map(p => ({ p:p[0], nombre:p[1], n:ofi.items[p[0]], pts:vestPuntos(p) }));
+const ofiLineas = () => VEST.filter(p => ofi.items[p[0]] && (p[0] !== 'distintivo' || (ofi.para === 'uno' && ofi.quien[0] === 'J'))).map(p => ({ p:p[0], nombre:p[1], n:ofi.items[p[0]], pts:vestPuntos(p) }));
 function ofiPanel() {
   const l = ofiLineas(), total = vestTotal(l), uds = vestUds(l), gente = ofiGente(), w = vestVentana();
   const hechas = Object.values(vestTodos().filter(p => p.oficio).reduce((m, p) => ((m[p.oficio] ||= []).push(p), m), {})).sort((a, b) => b[0].t - a[0].t);
@@ -2021,12 +2032,12 @@ function ofiPanel() {
     <div class="ofi-caja"><small class="ofi-rot">PRENDAS</small>
       ${l.map(x => `<div class="ofi-fila"><span class="vmini">${vestFoto(x.p)}</span><span class="vnom"><b>${esc(x.nombre)}</b><small>${x.pts} pts</small></span>
         <span class="ofi-paso"><button data-a="vest" data-q="ofmenos" data-v="${x.p}" aria-label="Uno menos">−</button><b>${x.n}</b><button data-a="vest" data-q="ofmas" data-v="${x.p}" aria-label="Uno más">+</button></span></div>`).join('')}
-      <select name="ofiprenda" class="ofi-mas" aria-label="Añadir prenda"><option value="">＋ Añadir prenda</option>${VEST.filter(p => !ofi.items[p[0]]).map(p => `<option value="${p[0]}">${p[1]} · ${vestPuntos(p)} pts</option>`).join('')}</select>
+      <select name="ofiprenda" class="ofi-mas" aria-label="Añadir prenda"><option value="">＋ Añadir prenda</option>${VEST.filter(p => !ofi.items[p[0]] && (p[0] !== 'distintivo' || (ofi.para === 'uno' && ofi.quien[0] === 'J'))).map(p => `<option value="${p[0]}">${p[1]} · ${vestPuntos(p)} pts</option>`).join('')}</select>
       <input name="ofimotivo" maxlength="80" value="${esc(ofi.motivo)}" aria-label="Motivo">
       <div class="ofi-tot"><span>A cada uno<small>${uds} ${uds === 1 ? 'prenda' : 'prendas'}</small></span><b>${total}<i> pts</i></b></div>
       <button class="ofi-oro" data-a="vest" data-q="ofdar" ${l.length && gente.length ? '' : 'disabled'}>${ofi.para === 'todos' ? 'Añadir a sus cuentas' : 'Añadir a su cuenta'}</button></div>
     ${hechas.length ? `<h4 class="vsec">ENTREGAS HECHAS</h4>${hechas.map(g => `<div class="vped"><div class="vcab"><b>${esc(g[0].motivo || 'De oficio')}</b><em>${vestTotal(g[0].lineas)} pts</em></div>
-      <small>${g.length === 1 ? esc(g[0].quien) : g.length + ' usuarios'} · ${new Date(g[0].t).toLocaleDateString('es-ES', { day:'numeric', month:'short', year:'numeric' })} · ${g[0].lineas.map(x => `${x.n} × ${esc(x.nombre)}`).join(' · ')}</small>
+      <small>${g.length === 1 ? esc(g[0].quien) : g.length + ' usuarios'} · ${new Date(g[0].t).toLocaleDateString('es-ES', { day:'numeric', month:'short', year:'numeric' })} · ${g[0].lineas.map(x => `${x.n} × ${esc(VEST.find(p => p[0] === vestBase(x.p))?.[1] || x.nombre)}`).join(' · ')}</small>
       <div class="vacc"><button data-a="vest" data-q="ofanular" data-v="${g[0].oficio}">Anular entrega</button></div></div>`).join('')}` : ''}`;
 }
 // Lo que ve cada uno de lo que se le ha dado de oficio: puede marcar su talla hasta que cierra la ventana
@@ -2140,7 +2151,7 @@ function vistaSolicitudes() {
   return `<div class="vest">${VEST_PRUEBA}${vestHojas()}
     <h4 class="vsec">NUEVA SOLICITUD A JEFATURA</h4><div class="vcesta">
       <small class="vrotulo">Motivo</small><div class="vtallas">${VEST_MOTIVOS.map(m => `<button data-a="vest" data-q="solmotivo" data-v="${m}" class="${s.motivo === m ? 'on' : ''}">${m}</button>`).join('')}</div>
-      <small class="vrotulo">Prenda</small><select name="vestprenda" aria-label="Prenda"><option value="">Elige…</option>${[...VEST_EXTRA, ...VEST].map(p => `<option value="${p[0]}" ${s.p === p[0] ? 'selected' : ''}>${p[1]}</option>`).join('')}</select>
+      <small class="vrotulo">Prenda</small><select name="vestprenda" aria-label="Prenda"><option value="">Elige…</option>${[...VEST_EXTRA, ...vestCatalogo()].map(p => `<option value="${p[0]}" ${s.p === p[0] ? 'selected' : ''}>${p[1]}</option>`).join('')}</select>
       ${s.p ? `<div class="vlinea vsolp"><span class="vmini vgran">${vestFoto(s.p)}</span><span class="vnom"><b>Cantidad</b></span><span class="paso"><button data-a="vest" data-q="solmenos" aria-label="Uno menos">−</button><b>${s.n}</b><button data-a="vest" data-q="solmas" aria-label="Uno más">+</button></span></div>` : ''}
       ${grupos.map(g => `<small class="vrotulo">${VEST_TALLAS[g][0]}</small>${vestChips('*', g, s.sel[g])}`).join('')}
       <small class="vrotulo">Explicación (sin datos de intervenciones ni de salud)</small><textarea name="vesttexto" rows="3" maxlength="300" aria-label="Explicación">${esc(s.texto)}</textarea>
@@ -2158,7 +2169,7 @@ function vistaVestuario() {
   const libres = VEST_PUNTOS - gastados, cesta = vestCesta(), total = vestTotal(cesta), abierta = hoy.getFullYear() === w.anio && hoy.getMonth() === w.mes;
   const tarjeta = p => { const pts = vestPuntos(p), en = vest.cesta[p[0]]?.n;
     return `<div class="vp"><div class="vfoto">${vestFoto(p[0])}<span class="vpts">${pts ? pts + ' pts' : 'sin puntos'}</span></div><b>${p[1]}</b>${
-      vest.editar ? `<label class="veditar">Puntos <input inputmode="numeric" maxlength="4" name="vestpts" data-id="${p[0]}" value="${pts || ''}" aria-label="Puntos de ${p[1]}"></label>`
+      vest.editar ? `<label class="veditar">Puntos <input inputmode="numeric" maxlength="4" name="vestpts" data-id="${vestBase(p[0])}" value="${pts || ''}" aria-label="Puntos de ${p[1]}"></label>`
         : `<button data-a="vest" data-q="mas" data-v="${p[0]}" ${pts ? '' : 'disabled'}>${en ? `En la cesta · ${en}` : 'Añadir'}</button>`}</div>`; };
   const linea = l => `<div class="vitem"><div class="vlinea"><span class="vmini">${vestFoto(l.p)}</span><span class="vnom"><b>${l.nombre}</b><small>${l.pts} pts</small></span>
     <span class="paso"><button data-a="vest" data-q="menos" data-v="${l.p}" aria-label="Uno menos">−</button><b>${l.n}</b><button data-a="vest" data-q="mas" data-v="${l.p}" aria-label="Uno más">+</button></span></div>${
@@ -2182,7 +2193,7 @@ ${faltan.length ? `<p class="error">Falta la talla en: ${faltan.join(', ')}.</p>
     <h4 class="vsec">CATÁLOGO</h4>
     <div class="vchips">${VEST_CATS.map(c => `<button data-a="vest" data-q="cat" data-v="${c}" class="${vest.cat === c ? 'on' : ''}">${c}</button>`).join('')}</div>
     <button class="vsec2" data-a="vest" data-q="editar">${vest.editar ? 'Terminar de editar puntos' : '✎ Editar puntos'}</button>
-    <div class="vgrid">${VEST.filter(p => vest.cat === 'Todo' || p[2] === vest.cat).map(tarjeta).join('')}</div>
+    <div class="vgrid">${vestCatalogo().filter(p => vest.cat === 'Todo' || p[2] === vest.cat).map(tarjeta).join('')}</div>
     <h4 class="vsec">MIS PEDIDOS</h4>${pedidos.map(pedido).join('') || '<p class="mu">Todavía no hay pedidos.</p>'}</div>`;
 }
 const vestError = err => { console.error(err); alert('No se ha podido guardar. Comprueba que las reglas nuevas están publicadas en Firebase.'); };
@@ -2195,7 +2206,7 @@ async function tocarVestuario(q, v) {
   else if (q === 'solmenos') s.n = Math.max(1, s.n - 1);
   else if (q === 'solenviar') {
     if (!s.motivo || !s.p || !s.texto.trim() || vestGrupos(s.p).some(g => !s.sel[g])) return $('#vestfalta').scrollIntoView({ block:'center' });
-    const o = { t:Date.now(), quien:miCodigo(), motivo:s.motivo, p:s.p, nombre:[...VEST_EXTRA, ...VEST].find(x => x[0] === s.p)[1], n:s.n, talla:vestTalla(s.p, s.sel), texto:s.texto.trim(), estado:'pend' };
+    const o = { t:Date.now(), quien:miCodigo(), motivo:s.motivo, p:s.p, nombre:[...VEST_EXTRA, ...vestCatalogo()].find(x => x[0] === s.p)[1], n:s.n, talla:vestTalla(s.p, s.sel), texto:s.texto.trim(), estado:'pend' };
     try { await ponerDato('vestuario/solicitudes/s' + o.t, o); vest.sol = { motivo:'', p:'', n:1, sel:{}, texto:'' }; } catch (err) { vestError(err); }
   } else if (q === 'solborrar') return confirmar('¿Borrar la solicitud?', 'Desaparece también para Jefatura.', async () => {
     try { await ponerDato('vestuario/solicitudes/' + v, null); pintar(); } catch (err) { vestError(err); } }, 'Borrar', 'mal');
@@ -2226,7 +2237,7 @@ async function tocarVestuario(q, v) {
       try {
         for (const a of gente) {
           const mias = a === SOPORTE ? vestDatos().tallas : a === 'J-2' ? vestDatos()['tallas-j2'] : null;
-          const lineas = l.map(x => { const sel = Object.fromEntries(vestGrupos(x.p).filter(g => vestTallaDe(mias, g)).map(g => [g, vestTallaDe(mias, g)])); return { ...x, sel, talla:vestTalla(x.p, sel) }; });
+          const lineas = l.map(b => { const [p, nombre] = vestPara(VEST.find(v => v[0] === b.p), a); return { ...b, p, nombre }; }).map(x => { const sel = Object.fromEntries(vestGrupos(x.p).filter(g => vestTallaDe(mias, g)).map(g => [g, vestTallaDe(mias, g)])); return { ...x, sel, talla:vestTalla(x.p, sel) }; });
           await ponerDato(`vestuario/pedidos/o${t}-${cuenta(a)}`, { t, oficio:t, quien:a, anio:w.anio, mes:w.mes, ventana:w.nombre, estado:'si', motivo, lineas });
         }
         ofi = ofiNuevo();
@@ -2298,7 +2309,7 @@ async function tocarVestuario(q, v) {
   else if (q === 'vaciar') { vest.cesta = {}; vest.cambia = ''; }
   else if (q === 'cambiar') {
     const p = vestPedidos().find(x => x.id === v);
-    if (p && vestAbierto(p)) { vest.cambia = v; vest.cesta = Object.fromEntries((p.lineas || []).map(l => [l.p, { n:l.n, sel:Object.fromEntries(vestGrupos(l.p).map(g => [g, VEST_TALLAS[g][1].find(o => (l.talla || '').split(' · ').includes(o)) || ''])) }])); scrollTo(0, 0); }
+    if (p && vestAbierto(p)) { vest.cambia = v; vest.cesta = Object.fromEntries((p.lineas || []).map(l => [vestPara([vestBase(l.p)], miCodigo())[0], { n:l.n, sel:Object.fromEntries(vestGrupos(l.p).map(g => [g, VEST_TALLAS[g][1].find(o => (l.talla || '').split(' · ').includes(o)) || ''])) }])); scrollTo(0, 0); }
   } else if (q === 'borrar') return confirmar('¿Borrar el pedido?', 'Los puntos vuelven a estar disponibles.', async () => {
     try { await ponerDato('vestuario/pedidos/' + v, null); if (vest.cambia === v) { vest.cambia = ''; vest.cesta = {}; } pintar(); } catch (err) { vestError(err); } }, 'Borrar', 'mal');
   else if (q === 'pedir') {
