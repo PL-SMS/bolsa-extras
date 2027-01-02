@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.65';
+const VERSION = '6.66';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','VANT','APANT','LD','CP','EX','PAT']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -1690,18 +1690,32 @@ const listaDias = (id, dias) => desplegable(id, 'cogidos', `<b>Ver los días cog
 // En el cuadrante: cabecera plegada y, dentro, cada concepto con sus días. El saldo solo está en Gestión
 function misPermisos(anio) {
   const a = gestor() ? miCodigo() : yo, hoy = iso(new Date()), usados = {};
-  const soloPerm = new Set();
-  diasPermiso(a, anio).filter(d => d.f <= hoy).forEach(d => { (usados[d.c] ||= []).push(d.f); if (d.id) soloPerm.add(d.c + d.f); });
+  const soloPerm = new Set(), dias = diasPermiso(a, anio), r = fichaPermiso(a, anio);
+  // Con la ficha de la Jefatura salen también los que quedan, y entonces cuentan además los días ya pedidos para más adelante
+  const s = r && r.v != null ? saldoPermisos(dias, r, a) : null, tiene = {};
+  dias.filter(d => s || d.f <= hoy).forEach(d => { (usados[d.c] ||= []).push(d.f); if (d.id) soloPerm.add(d.c + d.f); });
+  if (s) {
+    s.otros.forEach(([c, , t]) => tiene[c] = t);
+    // Lo que sobra de un permiso gasta de otro (antigüedad, V y AP): cada día se enseña donde descuenta
+    const sobran = [];
+    s.libres.forEach(([c, , t, g]) => { tiene[c] = t; const l = usados[c] || []; sobran.push(...l.slice(g).map(f => [f, c])); usados[c] = l.slice(0, g); });
+    sobran.sort((x, y) => x[0].localeCompare(y[0]));
+    s.libres.forEach(([c, , , g]) => { while (usados[c].length < g && sobran.length) { const [f, de] = sobran.shift(); usados[c].push(f); if (soloPerm.has(de + f)) soloPerm.add(c + f); } usados[c].sort(); if (!usados[c].length) delete usados[c]; });
+  }
   const hay = permisosDe(a).filter(c => usados[c]), total = hay.reduce((n, c) => n + usados[c].length, 0);
+  const quedan = c => s && tiene[c] != null ? tiene[c] - (usados[c] || []).length : null;
+  const totalQuedan = s ? permisosDe(a).reduce((n, c) => n + (quedan(c) || 0), 0) : null;
+  const cifra = (n, texto, clase = '') => `<span class="pm-total ${clase} ${n < 0 ? 'menos' : ''}"><b>${n ?? '–'}</b><small>${texto}</small></span>`;
   const hoja = (f, c) => { const d = new Date(f + 'T12:00'), t = o => d.toLocaleDateString('es-ES', o).replace('.', '');
-    return `<span class="hoja"><em class="c-${c}">${t({ month:'short' }).slice(0, 3)}</em><b>${d.getDate()}</b><small>${soloPerm.has(c + f) ? 'solo perm.' : t({ weekday:'short' })}</small></span>`; };
+    return `<span class="hoja"><em class="c-${c}">${t({ month:'short' }).slice(0, 3)}</em><b>${d.getDate()}</b><small>${soloPerm.has(c + f) ? 'solo perm.' : f > hoy ? 'previsto' : t({ weekday:'short' })}</small></span>`; };
   const concepto = c => {
-    const l = usados[c] || [], cabeza = `<s class="c-${c}">${etq(c)}</s><span><b>${TEXTO_TURNO[c]}</b><small>${l.length ? 'Toca para ver los días' : 'Ninguno'}</small></span><strong>${l.length}</strong><i></i>`;
-    return l.length ? desplegable('perm' + c, 'pm-tipo', cabeza, `<div class="hojas">${l.map(f => hoja(f, c)).join('')}</div>`) : `<div class="pm-tipo cero"><div>${cabeza}</div></div>`;
+    const l = usados[c] || [], q = quedan(c), n = s ? `<strong>${l.length}<small>cogidos</small></strong><strong class="pm-q ${q < 0 ? 'menos' : ''}">${q ?? '–'}<small>${q === 1 ? 'queda' : 'quedan'}</small></strong>` : `<strong>${l.length}</strong>`;
+    const cabeza = `<s class="c-${c}">${etq(c)}</s><span><b>${TEXTO_TURNO[c]}</b><small>${l.length ? 'Toca para ver los días' : 'Ninguno'}</small></span>${n}<i></i>`;
+    return l.length ? desplegable('perm' + c, 'pm-tipo', cabeza, `<div class="hojas">${l.map(f => hoja(f, c)).join('')}</div>`) : `<div class="pm-tipo solo ${q > 0 ? '' : 'cero'}"><div>${cabeza}</div></div>`;
   };
   return desplegable('perm', 'pm', `<span class="pm-arriba"><span class="pm-divisa">${divisa(a[0] === 'J', a[0] === 'O')}${a === 'J-1' ? distintivo : ''}</span>
       <span class="pm-quien"><small>MIS PERMISOS</small><b>${a} · ${anio}</b></span>
-      <span class="pm-total"><b>${total}</b><small>${total === 1 ? 'día cogido' : 'días cogidos'}</small></span></span>
+      ${cifra(total, total === 1 ? 'día cogido' : 'días cogidos')}${s ? cifra(totalQuedan, totalQuedan === 1 ? 'me queda' : 'me quedan', 'pm-quedan') : ''}</span>
     <span class="pm-barra">${hay.map(c => `<i class="c-${c}" style="flex:${usados[c].length}"></i>`).join('')}</span>
     <span class="pm-leyenda">${hay.map(c => `<small><i class="c-${c}"></i>${etq(c)} <b>${usados[c].length}</b></small>`).join('')}<small class="ver"></small></span>`,
     `<p class="mu">Los de ${anio} se gastan hasta el 31 de enero de ${Number(anio) + 1}.</p>` + permisosDe(a).map(concepto).join(''));
