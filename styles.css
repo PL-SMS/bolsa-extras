@@ -684,3 +684,21 @@ details.pt>summary,.pt.solo>div{display:block;margin:0;padding:14px 12px 11px;te
 .tit-pen>span{flex:1;min-width:0;font-size:13px}.tit-pen label{display:flex;align-items:center;gap:6px;color:#aab6d8;margin:6px 0 0}.tit-pen label input{width:64px;margin:0;padding:6px;text-align:center}
 .tit-bts{display:flex;gap:8px;margin-top:10px}.hfx .tit-bts button{flex:1;padding:11px;border-radius:13px;font-weight:800}.hfx .tit-bts .ok{border:0;background:linear-gradient(180deg,#7fe0b4,#25a870);color:#062416}.hfx .tit-bts .ko{border:1px solid #e06a6a88;background:none;color:#ff9d9d}
 .tit-img{display:block;width:100%;max-height:62vh;object-fit:contain;border-radius:10px}.tit-pdf{color:var(--oro);font-weight:800}
+/* Permisos y formación: dorado solo en los detalles */
+.pm-quien small,.hfx h5,.hfx-cab small,.pm-ver{color:#d9bd77}
+details.pm>summary{border:1px solid #d9bd7766;background:linear-gradient(165deg,#18234a,#0a1029 60%)}
+.pm-num>span,.pm-num .oro{background:linear-gradient(180deg,#22b5732e,#22b57308);border:1px solid #4fd39a55;box-shadow:inset 0 1px 0 #ffffff1c;color:#fff}
+.pm-num>span:first-child{border-color:#6ea8ff55;background:linear-gradient(180deg,#3b82f62e,#3b82f608)}.pm-num>span:first-child b{color:#9cc6ff}
+.pm-num small,.pm-num .oro small,.pm-num i{color:#c3cbe4}.pm-num .oro b{color:#7be8b6}
+.pm-num .oro.menos{border-color:#ff6b6b66;background:linear-gradient(180deg,#d62f3f38,#d62f3f0a)}.pm-num .oro.menos b{color:#ff8a8a}
+.pt-q b{color:#fff}.pt-q.menos b{color:#ff7b7b}.pt-bar{height:3px}.pt-bar i{background:#6ea8ff!important}
+.hfx{padding:1px;background:linear-gradient(160deg,#d9bd77aa,#ffffff14 30%,#ffffff10 70%,#d9bd7766);box-shadow:0 18px 40px #000a}
+.hfx-cab{border-color:#d9bd7733}.hfx h5:after{background:linear-gradient(90deg,#d9bd7755,transparent)}
+.hfx-aro{background:conic-gradient(#e6cd8e 0,#c2a25a var(--p),#ffffff10 var(--p));box-shadow:none}.hfx-aro>div{width:166px;height:166px}
+.hfx-aro b{background:none;color:#fff}.hfx-sub em,.hfx-cur strong{color:#fff}
+.hfx-dias div{box-shadow:inset 0 1px 0 #ffffff1c}
+.hfx-dias .gas{background:linear-gradient(180deg,#3b82f63a,#3b82f60a);border-color:#6ea8ff66;color:#9cc6ff}
+.hfx-dias .lib{background:linear-gradient(180deg,#22b5733a,#22b5730a);border-color:#4fd39a66;color:#7be8b6;box-shadow:inset 0 1px 0 #ffffff1c}
+.hfx-dias .mal{background:linear-gradient(180deg,#d62f3f50,#d62f3f14);border-color:#ff6b6b88;color:#ff9d9d}
+.hfx-cur:not(.pend):not(.no){border-left:1px solid #ffffff18}.hfx-cur i{border-color:#d9bd77;color:#d9bd77;box-shadow:none}
+.hfx .hfx-btn{background:linear-gradient(180deg,#ffffff0d,#ffffff03);border:1px solid #d9bd7799;color:#ecd9a6;box-shadow:none}
