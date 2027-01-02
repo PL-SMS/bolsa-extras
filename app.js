@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.74';
+const VERSION = '6.75';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','VANT','APANT','LD','CP','EX','PAT']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -857,7 +857,7 @@ const vistas = {
         + plegable('quitar', 'x', jefe ? 'Corregir o eliminar importe' : 'Importes por funcionario', jefe ? 'Corregir errores de meses sin cerrar' : 'Solo consulta', ver(panelQuitar()))
         + plegable('revision', 'star', 'Visto bueno y cierre', 'Quién ha revisado y qué está cerrado', ver(panelRevision())))
       + citar
-      + (gestor() ? '<h6>PERSONAL</h6>' + caja(plegable('permisos', 'cal', 'Permisos', 'Días de cada uno y lo que le queda', panelPermisos()) + plegable('modperm', 'mas', 'Modificación de permisos', 'Añadir o quitar días', panelDias()) + (yo === 'INSPECTOR' ? plegable('vestuario', 'ropa', 'Vestuario · en pruebas', `${vestTodos().filter(p => vestEstado(p) === 'pend').length + vestSolicitudes().filter(x => x.estado === 'pend').length} por resolver`, panelVestuario()) + plegable('apuntos', 'ropa', 'Asignación puntos vestuario', `${vestVentana().anio} · ${vestAsignado(vestVentana().anio)} puntos`, apPanel()) : '')) : '')
+      + (gestor() ? '<h6>PERSONAL</h6>' + caja(plegable('permisos', 'cal', 'Permisos', 'Días de cada uno y lo que le queda', panelPermisos()) + plegable('modperm', 'mas', 'Modificación de permisos', 'Añadir o quitar días', panelDias()) + (yo === 'INSPECTOR' ? plegable('vestuario', 'ropa', 'Vestuario · en pruebas', `${vestTodos().filter(p => vestEstado(p) === 'pend').length + vestSolicitudes().filter(x => x.estado === 'pend').length} por resolver`, panelVestuario()) + plegable('apuntos', 'ropa', 'Asignación puntos vestuario', `${apHoy()} · ${vestAsignado(apHoy())} puntos`, apPanel()) : '')) : '')
       + (jefe ? '<h6>MANDO</h6>' + caja(plegable('accidental', 'user', 'Jefe accidental', 'Dar el mando a un oficial', panelMando())) : '')
       + '<h6>HERRAMIENTAS</h6>' + caja(plegable('avisos', 'msg', 'Avisos por WhatsApp', 'Mensaje ya escrito', `<p class="mu">${esc(texto)}</p><div class="botones"><a class="boton pri" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(texto)}">Avisar del turno</a><a class="boton" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(resumen)}">Enviar turnos libres</a></div>`)
         + (puedeCuadrante() ? plegable('excel', 'up', 'Importar cuadrante', 'Desde el Excel 7x7', `<p class="mu">Elige el archivo .xlsx. Sustituye las casillas de los días que traiga; los turnos asignados en la app se mantienen. No se guardan los motivos de baja.</p><input type="file" id="excel" accept=".xlsx">`) : '')
@@ -1999,14 +1999,18 @@ const VEST_PRUEBA = '<div class="vprueba"><b>EN PRUEBAS</b><span>Esta pestaña s
 const vestDatos = () => dato('vestuario') || {};
 // Puntos por persona de cada año: si uno no está puesto, vale el último anterior
 const vestAsignado = y => { const a = vestDatos().asignacion || {}, k = Object.keys(a).filter(x => x <= String(y)).sort().pop(); return k ? a[k] : VEST_PUNTOS; };
-let ap = { anio:'', val:null, nuevo:'' };
-const apAnios = () => { const hoy = vestVentana().anio; return [...new Set([String(hoy), String(hoy + 1), ...Object.keys(vestDatos().asignacion || {}), ...(ap.nuevo ? [ap.nuevo] : [])])].sort(); };
+let ap = { anio:'', val:null };
+const apHoy = () => new Date().getFullYear();
+// Solo se asigna el año en curso; en diciembre se abre también el siguiente
+const apAnios = () => [String(apHoy()), ...(new Date().getMonth() === 11 ? [String(apHoy() + 1)] : [])];
+const apSel = () => apAnios().includes(ap.anio) ? ap.anio : apAnios().at(-1);
 function apPanel() {
-  const anios = apAnios(), y = anios.includes(ap.anio) ? ap.anio : String(vestVentana().anio), puestos = vestDatos().asignacion || {}, val = ap.val ?? vestAsignado(y);
-  return `<div class="ap"><div class="ap-c"><div class="ap-yr">${anios.slice(-3).map(a => `<button data-a="vest" data-q="apanio" data-v="${a}" class="${a === y ? 'on' : ''}">${a}</button>`).join('')}<button class="ap-add" data-a="vest" data-q="apnuevo">＋ Año</button></div>
+  const anios = apAnios(), y = apSel(), val = ap.val ?? vestAsignado(y), hoy = String(apHoy());
+  const pasados = [...new Set([hoy, ...Object.keys(vestDatos().asignacion || {})])].filter(a => a <= hoy).sort().reverse();
+  return `<div class="ap"><div class="ap-c"><div class="ap-yr">${anios.map(a => `<button data-a="vest" data-q="apanio" data-v="${a}" class="${a === y ? 'on' : ''}">${a}</button>`).join('')}</div>
     <em>PUNTOS POR PERSONA · ${y}</em><div class="ap-n"><button data-a="vest" data-q="apresta" aria-label="Diez menos">−</button><input name="apval" inputmode="numeric" maxlength="4" value="${val}" aria-label="Puntos de ${y}"><button data-a="vest" data-q="apsuma" aria-label="Diez más">+</button></div>
     <small>Toca la cifra para escribirla</small><button class="ap-g" data-a="vest" data-q="apguardar">Guardar puntos de ${y}</button></div>
-    <h5>TODOS LOS AÑOS</h5>${anios.map(a => `<button class="ap-f" data-a="vest" data-q="apanio" data-v="${a}"><b>${a}</b><span>${puestos[a] != null ? (a === String(new Date().getFullYear()) ? 'En vigor' : 'Asignado') : 'Sin asignar: se usa la cifra anterior'}</span><strong class="${puestos[a] != null ? '' : 'gris'}">${vestAsignado(a)}</strong><u>✎</u></button>`).join('')}</div>`;
+    ${desplegable('aphist', 'ap-h', 'HISTORIAL', pasados.map(a => `<div class="ap-f"><b>${a}</b><span>${a === hoy ? 'En vigor' : 'Año anterior'}</span><strong>${vestAsignado(a)}</strong></div>`).join(''))}</div>`;
 }
 const vestPuntos = p => vestDatos().puntos?.[vestBase(p[0])] ?? p[4];
 // La ventana abierta o, si no hay ninguna, la siguiente
@@ -2240,15 +2244,14 @@ async function tocarVestuario(q, v) {
   else if (q === 'ofmas' && ofi.items[v]) ofi.items[v] = Math.min(20, ofi.items[v] + 1);
   else if (q === 'ofmenos' && ofi.items[v] && --ofi.items[v] < 1) delete ofi.items[v];
   else if (q.startsWith('ap') && yo === 'INSPECTOR') {
-    const y = apAnios().includes(ap.anio) ? ap.anio : String(vestVentana().anio), val = ap.val ?? vestAsignado(y);
+    const y = apSel(), val = ap.val ?? vestAsignado(y);
     if (q === 'apanio') Object.assign(ap, { anio:v, val:null });
-    else if (q === 'apnuevo') { const n = String(Number(apAnios().pop()) + 1); Object.assign(ap, { anio:n, nuevo:n, val:null }); }
     else if (q === 'apsuma') ap.val = Math.min(5000, val + 10);
     else if (q === 'apresta') ap.val = Math.max(0, val - 10);
     else if (q === 'apguardar') {
       const justos = TODOS().filter(a => vestGastado(a, Number(y)) > val);
       return confirmar(`¿Asignar ${val} puntos en ${y}?`, `Es la cifra de cada persona.${justos.length ? ` Ya han gastado más y se quedan en negativo: ${justos.join(', ')}.` : ''}`, async () => {
-        try { await ponerDato('vestuario/asignacion/' + y, val); Object.assign(ap, { anio:y, val:null, nuevo:'' }); } catch (err) { vestError(err); }
+        try { await ponerDato('vestuario/asignacion/' + y, val); Object.assign(ap, { anio:y, val:null }); } catch (err) { vestError(err); }
         pintar();
       }, 'Guardar');
     }
