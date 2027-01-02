@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.81';
+const VERSION = '6.82';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','VANT','APANT','LD','CP','EX','PAT']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -2492,6 +2492,27 @@ function felicitar() {
   escribir(marca, '1');
   ponerDato(`leidos/anio2027/${clave(yo)}`, Date.now());
 }
+// En PC y tablet apaisada (1000 px o más) las pantallas se reparten en dos columnas
+const ANCHAS = [matchMedia('(min-width:1000px)'), matchMedia('(min-width:1600px)')];
+ANCHAS.forEach(m => m.addEventListener('change', () => { document.activeElement?.blur?.(); pintar(); }));
+function pantallaAncha() {
+  const m = $('#vista'); m.dataset.v = vista;
+  if (!ANCHAS[0].matches || m.querySelector('.ancho2')) return;
+  const raiz = vista === 'clasif' ? m.querySelector('.cl') : m;
+  if (!raiz) return;
+  const hijos = [...raiz.children].filter(e => !e.matches('.subp')), desde = e => { const i = hijos.indexOf(e); return i > 0 ? hijos.slice(i) : []; };
+  let derecha = [], lado = false;
+  if (vista === 'inicio' || vista === 'turnos') derecha = desde(hijos.find(e => e.matches('h6')));
+  else if (vista === 'gestion') { const h = hijos.filter(e => e.matches('h6')); derecha = desde(h.find(e => e.textContent.trim().toLowerCase() === 'personal') || h[Math.ceil(h.length / 2)]); }
+  else if (vista === 'clasif') derecha = hijos.filter(e => e.matches('.box, .cl-tot'));
+  else if (vista === 'cuadrante' && ANCHAS[1].matches) { lado = true; derecha = hijos.filter(e => !e.matches('details.pm, button.entrada, .grupos, .leyenda')); }
+  const izquierda = hijos.filter(e => !derecha.includes(e));
+  if (!derecha.length || !izquierda.length) return;
+  const caja = document.createElement('div'); caja.className = lado ? 'ancho2 lado' : 'ancho2';
+  caja.append(...[izquierda, derecha].map(lista => { const d = document.createElement('div'); d.append(...lista); return d; }));
+  raiz.append(caja);
+}
+
 function pintar() {
   setTimeout(felicitar, 600);
   if (!estado) return;
@@ -2512,6 +2533,7 @@ function pintar() {
   puntos_.hidden = false; puntos_.style.display = '';
   const caja = $('.tabla'), x = caja?.scrollLeft, y = caja?.scrollTop;
   if (!escribiendo) $('#vista').innerHTML = vistas[vista]();
+  pantallaAncha();
   if (caja && $('.tabla')) { $('.tabla').scrollLeft = x; $('.tabla').scrollTop = y; }
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('activo', b.dataset.v === vista));
   const clave_ = leToca() + '|' + libres().length + '|' + estado.turno;

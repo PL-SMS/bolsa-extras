@@ -739,3 +739,13 @@ details.pm>summary{border:1px solid #d9bd7766;background:linear-gradient(165deg,
 [data-sec=permisos][data-sec] table.saldo s{display:inline-block;margin-right:6px}
 [data-sec=permisos][data-sec] table.saldo td:first-child{padding-left:10px}
 [data-sec=permisos][data-sec] .botones{margin-top:10px}
+/* PC y tablet apaisada */
+@media (min-width:1000px){
+main:is([data-v=inicio],[data-v=turnos],[data-v=clasif],[data-v=gestion],[data-v=vestuario],[data-v=cuadrante]){max-width:1760px;padding-left:28px;padding-right:28px}
+main[data-v=vestuario],main[data-v=turnos],main[data-v=inicio],main[data-v=clasif],main[data-v=gestion]{max-width:1400px}
+.ancho2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
+main[data-v=vestuario] .vgrid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+.ancho2>div{min-width:0}.ancho2>div>:first-child{margin-top:0}
+.ancho2.lado{grid-template-columns:360px minmax(0,1fr)}
+main[data-v=cuadrante] .tabla table{width:100%}main[data-v=cuadrante] .tabla th{min-width:0}
+}
