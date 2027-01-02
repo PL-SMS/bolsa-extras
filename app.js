@@ -12,7 +12,7 @@ const AGENTES = ['A-9','A-12','A-14','A-15','A-19','A-20','A-21','A-22','A-24','
 const MANDOS = ['J-1','J-2','O-2','O-3'];
 const GRUPO1 = ['A-9','A-14','A-15','A-21','A-24','A-28','A-29'];
 const GRUPO2 = ['A-12','A-19','A-20','A-22','A-27','A-30'];
-const VERSION = '6.69';
+const VERSION = '6.71';
 const FUERA = ['A-6']; // en el cuadrante, pero no en la bolsa
 const AUSENCIAS = ['ND','BJ','HOS','V','AP','VANT','APANT','LD','CP','EX','PAT']; // art. 8: no se les convoca
 const TURNOS = { TM:'Mañana', TT:'Tarde', TN:'Noche' };
@@ -1965,10 +1965,10 @@ function vestFicha() {
   const recuadro = t => { const [k, foto, nombre, grupos] = t, val = vestMia(grupos[0]), abierto = vest.talla === k;
     const pie = k === 'funda' && vestMia('mano') ? `Funda · ${vestMia('mano').toLowerCase()}` : nombre;
     return `<button class="mt-t${abierto ? ' on' : ''}${val ? '' : ' vacio'}" data-a="vest" data-q="ficha" data-v="${k}" aria-expanded="${abierto}"><span class="mt-f">${vestFoto(foto)}</span><b class="${val.length > 5 ? 'txt' : ''}">${esc(val) || '—'}</b><small>${esc(pie)}</small></button>${abierto ? panel(t) : ''}`; };
-  return `<div class="mt"><div class="mt-h"><img src="escudo.png" alt=""><div><em>${miCodigo()} · FICHA DE VESTUARIO</em><b>Mis tallas</b></div><span>${puestas}/${todas.length}${puestas === todas.length ? ' ✓' : ''}</span></div>
+  return `<div class="mt"><button class="mt-h" data-a="vest" data-q="mias" aria-expanded="${vest.mias}"><span class="mt-dv">${divisaDe(yo)}</span><span class="mt-tit"><em>${miCodigo()} · FICHA DE VESTUARIO</em><b>Mis tallas</b></span><span class="mt-n">${puestas}/${todas.length}${puestas === todas.length ? ' ✓' : ''}</span><i class="mt-v">${vest.mias ? '▲' : '▼'}</i></button>
     <div class="mt-bar"><i style="width:${puestas / todas.length * 100}%"></i></div>
-    ${VEST_FICHA.map(([titulo, l]) => `<h5>${titulo}</h5><div class="mt-g">${l.map(recuadro).join('')}</div>`).join('')}
-    <p>Toca una prenda para elegir o quitar la talla. Se guarda sola.</p></div>`;
+    ${vest.mias ? `${VEST_FICHA.map(([titulo, l]) => `<h5>${titulo}</h5><div class="mt-g">${l.map(recuadro).join('')}</div>`).join('')}
+    <p>Toca una prenda para elegir o quitar la talla. Se guarda sola.</p>` : ''}</div>`;
 }
 const vestTalla = (id, sel = {}) => vestGrupos(id).map(g => sel[g]).filter(Boolean).join(' · ');
 const vestFalta = id => vestGrupos(id).some(g => !vest.cesta[id]?.sel[g]);
@@ -1980,7 +1980,7 @@ const vestFoto = id => `<i class="vimg" role="img" style="background-position:${
 const VEST_EXTRA = [['chalbal', 'Chaleco antibalas con funda', '', '', 0]];
 const VEST_MOTIVOS = ['Rotura o deterioro', 'Necesidad del servicio', 'Sin puntos', 'Otro'];
 const VEST_ESTADO = { pend:'Pendiente', si:'Aprobada', no:'Denegada' };
-let vest = { cat:'Todo', cesta:{}, editar:false, cambia:'', talla:'', hoja:'pedido', sol:{ motivo:'', p:'', n:1, sel:{}, texto:'' } };
+let vest = { cat:'Todo', cesta:{}, editar:false, cambia:'', talla:'', mias:false, hoja:'pedido', sol:{ motivo:'', p:'', n:1, sel:{}, texto:'' } };
 // En pruebas: solo A-24 y J-2. Pedidos, tallas y solicitudes son de cada uno; los puntos por prenda, comunes
 const vestVe = () => yo === SOPORTE || yo === 'INSPECTOR';
 const vestTallas = () => yo === SOPORTE ? 'tallas' : 'tallas-j2';
@@ -2283,6 +2283,7 @@ async function tocarVestuario(q, v) {
   if (q === 'cat') vest.cat = v;
   else if (q === 'editar') vest.editar = !vest.editar;
   else if (q === 'mas') { c[v] ||= { n:0, sel:Object.fromEntries(vestGrupos(v).map(g => [g, vestMia(g)])) }; c[v].n = Math.min(20, c[v].n + 1); }
+  else if (q === 'mias') { vest.mias = !vest.mias; vest.talla = ''; }
   else if (q === 'ficha') vest.talla = vest.talla === v ? '' : v;
   else if (q === 'sintalla') { try { for (const g of v.split('|')) await vestQuitaTalla(g); } catch (err) { vestError(err); } }
   else if (q === 'talla') {
